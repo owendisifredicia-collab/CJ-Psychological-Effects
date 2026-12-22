@@ -1,8 +1,14 @@
-# CJ Psychological Effects v0.8 — ARM64 AML
+# CJ Psychological Effects v0.9 — ARM64 AML
 
 Psychological-horror plugin for GTA San Andreas Android 2.10 (ARM64) using AML.
 
 ## Release changes
+
+**v0.9 — PNG decoder and spoken whisper fix**
+- Reads the image with RenderWare's explicit RtPNGImageRead callback instead of relying on RwImageRead extension registration.
+- Searches beside the loaded .so and up to two parent folders, retries lookup when the asset is not yet readable, and logs loader failures under Android log tag CJFX.
+- Replaces filtered-noise whisper audio with an original synthesized spoken word: “kill”. Other radio-like noise cues are removed; a failed whisper chance roll is silent.
+
 
 **v0.8 — PNG crash fix**
 - Fixed the v0.7 crash caused by passing an absolute PNG filepath to `CSprite2d::SetTexture`. That method resolves texture names from the active TXD; it does not load a filesystem image.
@@ -14,7 +20,7 @@ Psychological-horror plugin for GTA San Andreas Android 2.10 (ARM64) using AML.
 - Replaced geometric faces with a grayscale photo-textured hallucination overlay.
 - The empty center/background is faded to transparency, leaving the two face apparitions.
 - The overlay can partially cover gameplay during stress episodes.
-- Keep `cjfx_faces_overlay.png` beside `libCJPsychologicalEffects.so`.
+- Keep a file named exactly `cjfx_faces_overlay.png` beside `libCJPsychologicalEffects.so`. The loader also checks the parent folders for one-level-per-mod AML layouts.
 
 **v0.6 — Abstract face hallucinations**
 - Replaced the human-shaped shadow silhouettes with abstract face apparitions.
@@ -52,14 +58,18 @@ AML creates or updates the configuration for `net.cj.psychologicaleffects`.
 | Visuals | ScreenInterference | true | Enables screen-band interference |
 | PsychologicalEffects | KillRelief | 0.60 | Base stress reduction per attributed kill |
 | PsychologicalEffects | KillReliefMultiplier | 1.7 | Multiplies the base kill relief |
-| PsychologicalEffects | WhisperChancePercent | 75 | Chance that an episode uses the whisper cue |
-| PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized whisper gain (0.5–2.5) |
+| PsychologicalEffects | WhisperChancePercent | 75 | Chance an episode speaks “kill”; otherwise that episode is silent |
+| PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized “kill” voice gain (0.5–2.5) |
 
 Other v0.3 settings remain available in the AML-generated INI, including stress accumulation, damage pressure, hallucination threshold, episode cooldown, and vignette strength.
 
 ## Limitations and test status
 
 - Vehicle-kill attribution is best-effort and may miss delayed or mission-scripted deaths.
-- Whisper audio is procedural and nonverbal.
+- The “kill” whisper is procedurally synthesized speech, not a recording of a human voice.
 - Android ARM64 CI compilation and core tests passing confirms build validity, not device runtime behavior.
-- The PNG decoder, GLES texture creation, alpha blending, HUD appearance, and cleanup must still be verified in-game on the target device.
+- PNG decoding, GLES texture creation, alpha blending, HUD appearance, and synthesized speech still require in-game verification on the target device.
+
+### Face-loader diagnostics
+
+Use adb logcat -s CJFX when testing. A successful load prints 'Face overlay loaded successfully'; failures identify whether the PNG path, PNG decoder, raster creation, or texture creation failed.
