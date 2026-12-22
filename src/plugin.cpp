@@ -15,6 +15,7 @@ unsigned last = 0;
 bool active = false;
 float previousHealth = -1.f;
 float opacity = 0.f;
+float idleStress = 0.f;
 
 // Screen-space gradient only; no texture allocation or game memory patches.
 void vignette(float strength) {
@@ -33,7 +34,7 @@ void vignette(float strength) {
 ON_MOD_LOAD() {
     Events::gameProcessEvent += []() {
         auto* ped = FindPlayerPed(-1);
-        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = 0.f; return; }
+        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = 0.f; return; }
         unsigned now = CTimer::GetTimeMS();
         float health = ped->GetHealth();
         if (!active) { last = now; active = true; previousHealth = health; return; }
@@ -51,7 +52,9 @@ ON_MOD_LOAD() {
         if (quiet <= 0.f) pressure = std::max(0.f, pressure - dt * 0.35f);
         // Critical health maintains a visual floor even between damage events.
         float low = std::clamp((35.f - health) / 25.f, 0.f, 1.f);
-        float target = std::max(low * 0.65f, pressure);
+        // Gradual ambient stress; only advances during active gameplay.
+        idleStress = std::min(1.f, idleStress + dt / 180.f);
+        float target = std::max(idleStress * 0.45f, std::max(low * 0.65f, pressure));
         float rate = target > opacity ? 2.f : 0.8f;
         opacity += std::clamp(target - opacity, -rate * dt, rate * dt);
     };
