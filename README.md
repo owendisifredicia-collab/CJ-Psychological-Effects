@@ -1,53 +1,36 @@
-# CJ Psychological Effects v0.3 — ARM64 AML
+# CJ Psychological Effects v0.4 — ARM64 AML
 
 GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
 
-## Changes in v0.3
+## Changes in v0.4
 
-- Reworked vignette: layered edge gradients form a soft tunnel-vision shape, with stronger corners and a subtle pulse.
-- Stress becomes noticeable sooner; damage also adds a small amount of persistent stress.
-- Hallucination episodes can occur at lower stress and vary more as stress rises.
-- Visual episodes include randomized screen interference, peripheral human-like shadow silhouettes, brief cold flashes, and paired shadow appearances.
-- Synthesized audio episodes include breath/whisper-like texture, tinnitus, footsteps, heartbeat, low dissonant rumble, and muted impacts.
-- Killing an NPC attributed to CJ reduces accumulated stress, clears damage pressure, fades the overlay promptly, and cancels the current episode.
+- Attributed kills now reduce stress much more strongly. The relief multiplier also applies to existing AML configurations that already contain the older KillRelief value.
+- Vehicle deaths count when CJ was driving the vehicle: the plugin remembers recently player-driven vehicle pool references for five seconds and matches them against the victim's last damage entity or accident vehicle. Passengers and unrelated NPC-driven cars do not count.
+- The whisper-like audio cue is now the dominant sound during psychological episodes (75% default chance).
+- The whisper is generated locally with noise shaped by changing vocal-formant filters, syllabic breath envelopes, compression, and higher output gain. It is a custom nonverbal whisper texture, not a downloaded voice recording or intelligible spoken phrase.
+- Audio can finish its short cue after the visual episode ends. Killing an attributed NPC or CJ dying still stops the sound immediately.
 
-No facial animation, counterattack, or gameplay combat AI is added.
+## Configuration additions
 
-## Configuration
-
-AML creates the mod's configuration automatically. Settings are read from the AML config for net.cj.psychologicaleffects.
+AML creates/updates the mod configuration automatically. Settings are read from the AML config for net.cj.psychologicaleffects.
 
 | Section | Key | Default | Meaning |
 |---|---|---:|---|
-| General | Enabled | true | Enable or disable the mod |
-| General | VisualEffects | true | Enable screen effects |
-| General | AudioEffects | true | Enable synthesized audio cues |
-| Visuals | ScreenInterference | true | Enable glitch/interference bands |
-| Visuals | ShadowFigure | true | Enable peripheral silhouettes |
-| PsychologicalEffects | StressTimeToMaxSeconds | 105 | Time for ambient stress to reach full intensity |
-| PsychologicalEffects | KillRelief | 0.60 | Stress removed by an attributed NPC kill (0–1) |
-| PsychologicalEffects | DamagePressureGain | 0.22 | Immediate pressure added by damage |
-| PsychologicalEffects | DamagePressurePerHealthPoint | 0.018 | Additional pressure per health point lost |
-| PsychologicalEffects | StressFromDamagePerHealthPoint | 0.0035 | Persistent stress gained from damage |
-| PsychologicalEffects | DamageHoldSeconds | 4 | Delay before damage pressure fades |
-| PsychologicalEffects | DamagePressureDecayPerSecond | 0.25 | Damage-pressure fade rate |
-| PsychologicalEffects | HallucinationStressThreshold | 0.22 | Stress level required for episodes |
-| PsychologicalEffects | LowHealthStart | 40 | Health level at which low-health visuals begin |
-| PsychologicalEffects | LowHealthCritical | 10 | Health level for maximum low-health contribution |
-| PsychologicalEffects | VisualStrength | 1.25 | General visual intensity multiplier |
-| PsychologicalEffects | VignetteStrength | 1.35 | Tunnel-vision/vignette multiplier |
-| PsychologicalEffects | EpisodeCooldownMinSeconds | 8 | Minimum gap between episodes |
-| PsychologicalEffects | EpisodeCooldownMaxSeconds | 22 | Maximum gap between episodes |
-| PsychologicalEffects | EpisodeDurationSeconds | 2.2 | Duration of one episode |
+| PsychologicalEffects | KillRelief | 0.60 | Base stress reduction per attributed kill |
+| PsychologicalEffects | KillReliefMultiplier | 1.7 | Multiplies the existing KillRelief value; 0.60 × 1.7 is enough to clear nearly all stress |
+| PsychologicalEffects | WhisperChancePercent | 75 | Chance that a psychological episode plays the whisper cue |
+| PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized whisper gain (0.5–2.5) |
 
-Values can be edited in the AML config file and take effect after the game/mod is restarted.
+All previous v0.3 settings remain available. For the complete list, see the table in the earlier v0.3 README history or inspect the AML-generated INI.
 
-## Notes and limitations
+## Attribution details and limitations
 
-The vignette, desaturation-like wash, bands, and silhouettes are screen-space 2D overlays, not a real post-processing shader or world-space NPCs. Audio is generated procedurally and is nonverbal; it is not recorded speech. NPC kill attribution polls the ped pool at 10 Hz and is best-effort, so unusual deaths, delayed damage, vehicle kills, or rapid pool reuse can be missed. Audio is a short synthesized cue and may be stopped when a later episode replaces it.
+Direct deaths attributed to CJ still count. For vehicle deaths, the plugin records the pool reference of a vehicle only while CJ is its actual driver. It keeps that reference for five seconds after he leaves, then checks whether the dead NPC records that vehicle as its last damage entity or accident vehicle. This supports deaths detected just after an impact or immediately after CJ exits. Pool polling remains best-effort at 10 Hz; very delayed deaths, mission-script deaths, or unusual physics attribution can still be missed.
+
+The whisper is procedural and nonverbal. It should sound more voice-like and prominent than v0.3, but it is not a human recording or spoken dialogue. Other cues remain synthesized as well.
 
 ## Build and install
 
-The Android ARM64 GitHub Actions workflow builds libCJPsychologicalEffects.so for arm64-v8a. Download the CJPsychologicalEffects-v0.3-ARM64 artifact from the Actions run, extract the shared library, and place it in the AML mods folder for GTA SA Android 2.10 ARM64.
+The Android ARM64 GitHub Actions workflow builds libCJPsychologicalEffects.so for arm64-v8a. Download the CJPsychologicalEffects-v0.4-ARM64 artifact from the Actions run, extract the shared library, and replace the v0.3 library in the AML mods folder for GTA SA Android 2.10 ARM64.
 
-CI success confirms compilation, not in-game compatibility. Test on the target device before replacing an installed version.
+CI success confirms compilation, not in-game compatibility. Test on the target device before replacing your backup.
