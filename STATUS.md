@@ -1,5 +1,9 @@
 # Status
 
-The portable scheduler in src/effects.hpp is not a working GTA plugin. It selects effect IDs based on stress and cooldown. tests/core.cpp and the core-test workflow cover basic scheduler behavior; a successful run has not yet been confirmed.
-
-No Android build, game integration, visual renderer, audio assets/playback or INI parser yet. The next step is to inspect the AML SDK and implement a game adapter. Do not install host test binaries in AML.
+- Branch: cjfx-ultra-finish
+- Target: GTA SA Android 2.10, ARM64, AML.
+- The plugin now uses AML's built-in configuration interface.
+- Ambient stress rises during play; player-attributed NPC kills reduce stress and clear damage pressure.
+- Visual effects are 2D screen overlays; audio cues are synthesized and nonverbal.
+- Ped-pool kill attribution is best-effort polling at 10 Hz.
+- CI compilation is required after each source update. A successful Android build does not replace an in-game compatibility test.
