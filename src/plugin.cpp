@@ -13,13 +13,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdarg>
 #include <dlfcn.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.9, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 1.0, CJFX)
 
 namespace {
 struct Settings {
@@ -102,6 +104,24 @@ CSprite2d faceOverlay;
 bool faceOverlayReady = false;
 unsigned faceOverlayRetryAt = 0;
 
+void faceLog(const char* format, ...) {
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<void*>(&faceLog), &info) || !info.dli_fname) return;
+    std::string path(info.dli_fname);
+    const auto slash = path.find_last_of('/');
+    if (slash == std::string::npos) return;
+    path.resize(slash + 1);
+    path += "cjfx_debug.log";
+    FILE* file = std::fopen(path.c_str(), "a");
+    if (!file) return;
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(file, format, args);
+    va_end(args);
+    std::fputc('\n', file);
+    std::fclose(file);
+}
+
 void loadFaceOverlay(unsigned now) {
     if (faceOverlayReady ||
         static_cast<int32_t>(now - faceOverlayRetryAt) < 0) return;
@@ -126,6 +146,7 @@ void loadFaceOverlay(unsigned now) {
     if (!searchLogged) {
         __android_log_print(ANDROID_LOG_INFO, "CJFX",
             "Face PNG lookup: %s/cjfx_faces_overlay.png", directory.c_str());
+        faceLog("Looking for PNG beside module: %s", directory.c_str());
         searchLogged = true;
     }
 
@@ -135,14 +156,18 @@ void loadFaceOverlay(unsigned now) {
         directory + "../../cjfx_faces_overlay.png"
     };
 
+    bool found = false;
     for (const std::string& path : candidates) {
         if (access(path.c_str(), R_OK) != 0) continue;
 
+        found = true;
+        faceLog("Readable PNG: %s", path.c_str());
         // RwImageRead depends on a registered extension callback. Use the
         // RenderWare PNG reader directly so PNG support does not depend on TXD
         // or image-format registration state.
         RwImage* image = RtPNGImageRead(path.c_str());
         if (!image) {
+            faceLog("PNG decode failed");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "PNG file found but RtPNGImageRead failed: %s", path.c_str());
             return;
@@ -151,6 +176,7 @@ void loadFaceOverlay(unsigned now) {
         if (image->width <= 0 || image->height <= 0 ||
             image->width > 2048 || image->height > 2048 ||
             image->depth < 24 || image->depth > 32) {
+            faceLog("Unsupported PNG dimensions or depth");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "PNG has unsupported dimensions/depth: %dx%d depth=%d",
                 image->width, image->height, image->depth);
@@ -163,6 +189,7 @@ void loadFaceOverlay(unsigned now) {
                                      &width, &height, &depth, &format) ||
             width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
             depth <= 0) {
+            faceLog("Raster format failed");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "RwImageFindRasterFormat failed for %s", path.c_str());
             RwImageDestroy(image);
@@ -172,6 +199,7 @@ void loadFaceOverlay(unsigned now) {
         RwRaster* raster = RwRasterCreate(
             width, height, depth, rwRASTERTYPETEXTURE | format);
         if (!raster) {
+            faceLog("Raster creation failed");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "RwRasterCreate failed for %s", path.c_str());
             RwImageDestroy(image);
@@ -179,6 +207,7 @@ void loadFaceOverlay(unsigned now) {
         }
 
         if (!RwRasterSetFromImage(raster, image)) {
+            faceLog("Raster upload failed");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "RwRasterSetFromImage failed for %s", path.c_str());
             RwRasterDestroy(raster);
@@ -189,6 +218,7 @@ void loadFaceOverlay(unsigned now) {
         RwTexture* texture = RwTextureCreate(raster);
         RwImageDestroy(image);
         if (!texture) {
+            faceLog("Texture creation failed");
             __android_log_print(ANDROID_LOG_ERROR, "CJFX",
                 "RwTextureCreate failed for %s", path.c_str());
             RwRasterDestroy(raster);
@@ -199,10 +229,13 @@ void loadFaceOverlay(unsigned now) {
         RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
         faceOverlay.m_pTexture = texture;
         faceOverlayReady = true;
+        faceLog("Texture loaded successfully: %s %dx%d", path.c_str(), width, height);
         __android_log_print(ANDROID_LOG_INFO, "CJFX",
             "Face overlay loaded successfully: %s (%dx%d)", path.c_str(), width, height);
         return;
     }
+    static bool missingLogged = false;
+    if (!found && !missingLogged) { faceLog("PNG not readable in any search path"); missingLogged = true; }
 }
 
 void drawFaceOverlay(float flicker) {
