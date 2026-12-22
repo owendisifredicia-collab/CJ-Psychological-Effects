@@ -4,7 +4,9 @@
 #include <aml-psdk/game_sa/engine/RsGlobal.h>
 #include <aml-psdk/game_sa/engine/Sprite2d.h>
 #include <aml-psdk/game_sa/entity/PlayerPed.h>
+#include <aml-psdk/game_sa/other/Pools.h>
 #include <algorithm>
+#include <vector>
 #include <cmath>
 
 MYMOD(net.cj.psychologicaleffects, CJ Psychological Effects, 0.1, CJFX)
@@ -18,6 +20,31 @@ float previousHealth = -1.f;
 float opacity = 0.f;
 float idleStress = 0.f;
 float pulse = 0.f, nextPulse = 0.f;
+struct Seen { int id = -1; float health = 0.f; };
+std::vector<Seen> seen;
+float scanWait = 0.f;
+void scanKills(CPlayerPed* player) {
+    auto* pool = CPools::ms_pPedPool;
+    if (!pool || !pool->m_pObjects || !pool->m_byteMap ||
+        pool->m_nSize <= 0 || pool->m_nSize > 8192) { seen.clear(); return; }
+    if (seen.size() != static_cast<size_t>(pool->m_nSize))
+        seen.assign(pool->m_nSize, Seen{});
+    for (int i = 0; i < pool->m_nSize; ++i) {
+        auto& slot = seen[i];
+        if (pool->IsFreeSlotAtIndex(i)) { slot = Seen{}; continue; }
+        auto* npc = pool->GetAt(i);
+        if (!npc || npc == player) { slot = Seen{}; continue; }
+        int id = pool->GetIdAt(i);
+        float hp = npc->GetHealth();
+        if (slot.id == id && slot.health > 0.f && hp <= 0.f &&
+            npc->m_pLastEntityDamage == reinterpret_cast<CEntity*>(player)) {
+            idleStress = std::max(0.f, idleStress - 0.55f);
+            pulse = 0.f;
+            nextPulse = 12.f;
+        }
+        slot = Seen{id, hp};
+    }
+}
 
 // Screen-space gradient only; no texture allocation or game memory patches.
 void vignette(float strength) {
@@ -36,7 +63,7 @@ void vignette(float strength) {
 ON_MOD_LOAD() {
     Events::gameProcessEvent += []() {
         auto* ped = FindPlayerPed(-1);
-        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = pulse = nextPulse = 0.f; return; }
+        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = pulse = nextPulse = scanWait = 0.f; seen.clear(); return; }
         unsigned now = CTimer::GetTimeMS();
         float health = ped->GetHealth();
         if (!active) { last = now; active = true; previousHealth = health; return; }
@@ -54,6 +81,9 @@ ON_MOD_LOAD() {
         if (quiet <= 0.f) pressure = std::max(0.f, pressure - dt * 0.35f);
         // Critical health maintains a visual floor even between damage events.
         float low = std::clamp((35.f - health) / 25.f, 0.f, 1.f);
+        // Poll at 10 Hz; attribution is best effort, not a definitive kill event.
+        scanWait -= dt;
+        if (scanWait <= 0.f) { scanWait = 0.1f; scanKills(ped); }
         // Gradual ambient stress; only advances during active gameplay.
         idleStress = std::min(1.f, idleStress + dt / 180.f);
         // Brief visual episodes separated by quiet intervals.
