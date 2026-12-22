@@ -31,7 +31,6 @@ struct Settings {
     float stressTimeToMax = 105.f;
     float killRelief = 0.60f;
     float killReliefMultiplier = 1.7f;
-    float whisperChancePercent = 75.f;
     float whisperVolume = 1.85f;
     float damageGain = 0.22f;
     float damagePerPoint = 0.018f;
@@ -64,7 +63,6 @@ void loadSettings() {
     settings.stressTimeToMax = readFloat("StressTimeToMaxSeconds", 105.f, 30.f, 3600.f);
     settings.killRelief = readFloat("KillRelief", 0.60f, 0.05f, 1.f);
     settings.killReliefMultiplier = readFloat("KillReliefMultiplier", 1.7f, 1.f, 3.f);
-    settings.whisperChancePercent = readFloat("WhisperChancePercent", 75.f, 0.f, 100.f);
     settings.whisperVolume = readFloat("WhisperVolume", 1.85f, 0.5f, 2.5f);
     settings.damageGain = readFloat("DamagePressureGain", 0.22f, 0.f, 1.f);
     settings.damagePerPoint = readFloat("DamagePressurePerHealthPoint", 0.018f, 0.f, 0.1f);
@@ -440,15 +438,9 @@ void tickEpisode(float dt) {
     episodeLeft = settings.episodeDuration;
 
     if (settings.audio) {
-        const unsigned roll = (episodeSeed >> 4) % 1000u;
-        const unsigned whisperChance = static_cast<unsigned>(
-            std::clamp(settings.whisperChancePercent, 0.f, 100.f) * 10.f);
-        // Episodes now use only the synthesized spoken "kill" whisper.
-        // A failed chance roll is silent instead of falling back to radio-like noise.
-        if (roll < whisperChance)
-            cues.cue(settings.whisperVolume);
-        else
-            cues.stop();
+        // Every hallucination episode uses the synthesized spoken "kill" cue.
+        // There is no random silent roll and no radio-noise fallback.
+        cues.cue(settings.whisperVolume);
     }
 
     const float span = settings.cooldownMax - settings.cooldownMin;
