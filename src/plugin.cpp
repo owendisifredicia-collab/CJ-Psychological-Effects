@@ -4,6 +4,9 @@
 #include <aml-psdk/game_sa/base/Timer.h>
 #include <aml-psdk/game_sa/engine/RsGlobal.h>
 #include <aml-psdk/game_sa/engine/Sprite2d.h>
+#include <aml-psdk/renderware/RwImage.h>
+#include <aml-psdk/renderware/RwRaster.h>
+#include <aml-psdk/renderware/RwTexture.h>
 #include <aml-psdk/game_sa/entity/PlayerPed.h>
 #include <aml-psdk/game_sa/other/Pools.h>
 #include <algorithm>
@@ -11,10 +14,11 @@
 #include <cstdint>
 #include <dlfcn.h>
 #include <string>
+#include <unistd.h>
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.7, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.8, CJFX)
 
 namespace {
 struct Settings {
@@ -103,6 +107,8 @@ void loadFaceOverlay() {
     if (faceOverlayAttempted) return;
     faceOverlayAttempted = true;
 
+    // CSprite2d::SetTexture expects a texture name in the current TXD, not a
+    // filesystem path. Read the PNG as an RwImage and create an engine texture.
     Dl_info info{};
     if (!dladdr(reinterpret_cast<void*>(&loadFaceOverlay), &info) ||
         !info.dli_fname || !*info.dli_fname) return;
@@ -113,14 +119,59 @@ void loadFaceOverlay() {
     path.resize(slash + 1);
     path += "cjfx_faces_overlay.png";
 
-    faceOverlay.SetTexture(path.c_str());
-    faceOverlayReady = faceOverlay.m_pTexture != nullptr;
+    if (access(path.c_str(), R_OK) != 0) return;
+
+    RwImage* image = RwImageRead(path.c_str());
+    if (!image) return;
+
+    // Bound dimensions before allocating GPU memory from an external asset.
+    if (image->width <= 0 || image->height <= 0 ||
+        image->width > 2048 || image->height > 2048 ||
+        image->depth < 24 || image->depth > 32) {
+        RwImageDestroy(image);
+        return;
+    }
+
+    RwInt32 width = 0;
+    RwInt32 height = 0;
+    RwInt32 depth = 0;
+    RwInt32 format = 0;
+    if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
+                                 &width, &height, &depth, &format) ||
+        width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
+        depth <= 0) {
+        RwImageDestroy(image);
+        return;
+    }
+
+    RwRaster* raster = RwRasterCreate(
+        width, height, depth, rwRASTERTYPETEXTURE | format);
+    if (!raster) {
+        RwImageDestroy(image);
+        return;
+    }
+
+    if (!RwRasterSetFromImage(raster, image)) {
+        RwRasterDestroy(raster);
+        RwImageDestroy(image);
+        return;
+    }
+
+    RwTexture* texture = RwTextureCreate(raster);
+    RwImageDestroy(image);
+    if (!texture) {
+        RwRasterDestroy(raster);
+        return;
+    }
+
+    // Attach an already-created RenderWare texture. No TXD name lookup occurs.
+    faceOverlay.m_pTexture = texture;
+    faceOverlayReady = true;
 }
 
 void drawFaceOverlay(float flicker) {
-    if (!settings.abstractFaces) return;
-    if (!faceOverlayAttempted) loadFaceOverlay();
-    if (!faceOverlayReady) return;
+    if (!settings.abstractFaces || !faceOverlayReady || !faceOverlay.m_pTexture)
+        return;
 
     const float w = RsGlobal.maximumWidth;
     const float h = RsGlobal.maximumHeight;
@@ -385,6 +436,10 @@ ON_MOD_LOAD() {
             recentDrivenVehicles.clear();
             return;
         }
+
+        // Load the PNG from gameProcessEvent after the game renderer is initialized,
+        // never from drawHudEvent where resource creation can re-enter the renderer.
+        if (!faceOverlayAttempted) loadFaceOverlay();
 
         const unsigned now = CTimer::GetTimeMS();
         const float health = ped->GetHealth();
