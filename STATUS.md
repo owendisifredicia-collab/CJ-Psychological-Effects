@@ -1,11 +1,12 @@
 # Status
 
-- Version: 0.8
-- Branch: cjfx-v08-safe-texture-loader
+- Version: 0.9
+- Branch: cjfx-v09-face-png-kill-voice
 - Target: GTA SA Android 2.10, ARM64, AML.
-- Fixed v0.7 crash cause: CSprite2d::SetTexture was given an absolute PNG filesystem path even though it resolves texture names from the current TXD.
-- New loader uses RenderWare RwImageRead, RwImageFindRasterFormat, RwRasterCreate, RwRasterSetFromImage, and RwTextureCreate; attaches the valid texture directly to CSprite2d.
-- PNG loading runs in gameProcessEvent after renderer initialization, not from drawHudEvent.
-- Image dimensions and bit depth are bounded; failed loads leave the photo overlay disabled.
-- Preserved zero-floor vignette, stress relief, vehicle attribution, abstract face overlay display timing, and audio cues.
-- CI build/core tests must pass. Runtime testing is required to confirm PNG decoding, GLES texture creation, alpha blending, and cleanup on the Android 2.10 device.
+- Face PNG now uses the explicit RenderWare RtPNGImageRead decoder rather than extension-dependent RwImageRead.
+- Asset lookup checks beside the loaded .so and two parent directories; missing-file lookups retry every two seconds.
+- Loader diagnostics use Android log tag CJFX.
+- Face texture is set to linear filtering and clamp addressing.
+- Audio cue is synthesized voiced speech for the word “kill”; nonverbal radio-like fallback cues were removed. Failed probability rolls are silent.
+- Preserves stress accumulation, damage pressure, vignette behavior, kill relief, vehicle attribution, episode timing, and existing configuration keys.
+- CI build/core tests must pass. Target-device testing is still required for PNG decoding, GPU texture creation, alpha blending, HUD rendering, speech intelligibility, and audio routing.
