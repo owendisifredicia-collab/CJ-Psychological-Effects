@@ -261,7 +261,10 @@ void drawFaceOverlay(float flicker) {
     const float stress = std::clamp(idleStress, 0.f, 1.f);
     const unsigned char alpha = static_cast<unsigned char>(
         std::clamp((178.f + 65.f * stress) * flicker, 105.f, 245.f));
-    faceOverlay.Draw(0.f, 0.f, w, h, CRGBA(255, 255, 255, alpha));
+    const float side = std::min(h, w) * 0.98f;
+    const float left = (w - side) * 0.5f;
+    const float top = (h - side) * 0.5f;
+    faceOverlay.Draw(left, top, side, side, CRGBA(255, 255, 255, alpha));
 }
 
 struct Seen { int id = -1; float health = 0.f; };
@@ -591,6 +594,7 @@ ON_MOD_LOAD() {
 
 ON_MOD_UNLOAD() {
     resetEpisode();
+    cues.shutdown();
     if (faceOverlay.m_pTexture) faceOverlay.Delete();
     faceOverlayReady = false;
     faceOverlayRetryAt = 0;
