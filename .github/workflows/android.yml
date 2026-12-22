@@ -1,0 +1,20 @@
+name: Android ARM64 prototype
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AndroidModLoader/aml-psdk
+          ref: bab55f8278a897785d7a34cf4a1d6e2b4f66a906
+          path: sdk
+      - name: Build with NDK
+        run: |
+          "$ANDROID_NDK_HOME/ndk-build" NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/Android.mk" NDK_APPLICATION_MK="$PWD/Application.mk" NDK_DEBUG=0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CJPsychologicalEffects-arm64-prototype
+          path: libs/arm64-v8a/libCJPsychologicalEffects.so
+          if-no-files-found: error
