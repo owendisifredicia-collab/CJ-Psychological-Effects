@@ -10,6 +10,10 @@ jobs:
           repository: AndroidModLoader/aml-psdk
           ref: bab55f8278a897785d7a34cf4a1d6e2b4f66a906
           path: sdk
+      - uses: actions/checkout@v4
+        with:
+          repository: RusJJ/AndroidModLoader
+          path: aml
       - name: Build with NDK
         run: |
           "$ANDROID_NDK_HOME/ndk-build" NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/Android.mk" NDK_APPLICATION_MK="$PWD/Application.mk" NDK_DEBUG=0
