@@ -1,4 +1,5 @@
 #include <mod/amlmod.h>
+#include <android/log.h>
 #include <mod/config.h>
 #include <aml-psdk/game_sa/Events.h>
 #include <aml-psdk/game_sa/base/Timer.h>
@@ -18,7 +19,7 @@
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.8, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.9, CJFX)
 
 namespace {
 struct Settings {
@@ -100,73 +101,110 @@ unsigned episodeSeed = 17;
 Cues cues;
 
 CSprite2d faceOverlay;
-bool faceOverlayAttempted = false;
 bool faceOverlayReady = false;
+unsigned faceOverlayRetryAt = 0;
 
-void loadFaceOverlay() {
-    if (faceOverlayAttempted) return;
-    faceOverlayAttempted = true;
+void loadFaceOverlay(unsigned now) {
+    if (faceOverlayReady ||
+        static_cast<int32_t>(now - faceOverlayRetryAt) < 0) return;
+    faceOverlayRetryAt = now + 2000u;
 
-    // CSprite2d::SetTexture expects a texture name in the current TXD, not a
-    // filesystem path. Read the PNG as an RwImage and create an engine texture.
+    // Resolve the asset beside the loaded .so first, then one or two parent
+    // folders up. This covers AML installations using either a flat mods folder
+    // or one folder per mod.
     Dl_info info{};
     if (!dladdr(reinterpret_cast<void*>(&loadFaceOverlay), &info) ||
-        !info.dli_fname || !*info.dli_fname) return;
+        !info.dli_fname || !*info.dli_fname) {
+        __android_log_print(ANDROID_LOG_WARN, "CJFX", "dladdr could not resolve plugin path");
+        return;
+    }
 
-    std::string path(info.dli_fname);
-    const size_t slash = path.find_last_of('/');
+    std::string modulePath(info.dli_fname);
+    const size_t slash = modulePath.find_last_of('/');
     if (slash == std::string::npos) return;
-    path.resize(slash + 1);
-    path += "cjfx_faces_overlay.png";
+    std::string directory = modulePath.substr(0, slash + 1);
 
-    if (access(path.c_str(), R_OK) != 0) return;
+    static bool searchLogged = false;
+    if (!searchLogged) {
+        __android_log_print(ANDROID_LOG_INFO, "CJFX",
+            "Face PNG lookup: %s/cjfx_faces_overlay.png", directory.c_str());
+        searchLogged = true;
+    }
 
-    RwImage* image = RwImageRead(path.c_str());
-    if (!image) return;
+    std::vector<std::string> candidates = {
+        directory + "cjfx_faces_overlay.png",
+        directory + "../cjfx_faces_overlay.png",
+        directory + "../../cjfx_faces_overlay.png"
+    };
 
-    // Bound dimensions before allocating GPU memory from an external asset.
-    if (image->width <= 0 || image->height <= 0 ||
-        image->width > 2048 || image->height > 2048 ||
-        image->depth < 24 || image->depth > 32) {
+    for (const std::string& path : candidates) {
+        if (access(path.c_str(), R_OK) != 0) continue;
+
+        // RwImageRead depends on a registered extension callback. Use the
+        // RenderWare PNG reader directly so PNG support does not depend on TXD
+        // or image-format registration state.
+        RwImage* image = RtPNGImageRead(path.c_str());
+        if (!image) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "PNG file found but RtPNGImageRead failed: %s", path.c_str());
+            return;
+        }
+
+        if (image->width <= 0 || image->height <= 0 ||
+            image->width > 2048 || image->height > 2048 ||
+            image->depth < 24 || image->depth > 32) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "PNG has unsupported dimensions/depth: %dx%d depth=%d",
+                image->width, image->height, image->depth);
+            RwImageDestroy(image);
+            return;
+        }
+
+        RwInt32 width = 0, height = 0, depth = 0, format = 0;
+        if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
+                                     &width, &height, &depth, &format) ||
+            width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
+            depth <= 0) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "RwImageFindRasterFormat failed for %s", path.c_str());
+            RwImageDestroy(image);
+            return;
+        }
+
+        RwRaster* raster = RwRasterCreate(
+            width, height, depth, rwRASTERTYPETEXTURE | format);
+        if (!raster) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "RwRasterCreate failed for %s", path.c_str());
+            RwImageDestroy(image);
+            return;
+        }
+
+        if (!RwRasterSetFromImage(raster, image)) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "RwRasterSetFromImage failed for %s", path.c_str());
+            RwRasterDestroy(raster);
+            RwImageDestroy(image);
+            return;
+        }
+
+        RwTexture* texture = RwTextureCreate(raster);
         RwImageDestroy(image);
+        if (!texture) {
+            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+                "RwTextureCreate failed for %s", path.c_str());
+            RwRasterDestroy(raster);
+            return;
+        }
+
+        RwTextureSetFilterMode(texture, rwFILTERLINEAR);
+        RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
+        faceOverlay.m_pTexture = texture;
+        faceOverlayReady = true;
+        __android_log_print(ANDROID_LOG_INFO, "CJFX",
+            "Face overlay loaded successfully: %s (%dx%d)", path.c_str(), width, height);
         return;
     }
-
-    RwInt32 width = 0;
-    RwInt32 height = 0;
-    RwInt32 depth = 0;
-    RwInt32 format = 0;
-    if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
-                                 &width, &height, &depth, &format) ||
-        width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
-        depth <= 0) {
-        RwImageDestroy(image);
-        return;
-    }
-
-    RwRaster* raster = RwRasterCreate(
-        width, height, depth, rwRASTERTYPETEXTURE | format);
-    if (!raster) {
-        RwImageDestroy(image);
-        return;
-    }
-
-    if (!RwRasterSetFromImage(raster, image)) {
-        RwRasterDestroy(raster);
-        RwImageDestroy(image);
-        return;
-    }
-
-    RwTexture* texture = RwTextureCreate(raster);
-    RwImageDestroy(image);
-    if (!texture) {
-        RwRasterDestroy(raster);
-        return;
-    }
-
-    // Attach an already-created RenderWare texture. No TXD name lookup occurs.
-    faceOverlay.m_pTexture = texture;
-    faceOverlayReady = true;
 }
 
 void drawFaceOverlay(float flicker) {
@@ -437,11 +475,11 @@ ON_MOD_LOAD() {
             return;
         }
 
-        // Load the PNG from gameProcessEvent after the game renderer is initialized,
-        // never from drawHudEvent where resource creation can re-enter the renderer.
-        if (!faceOverlayAttempted) loadFaceOverlay();
-
         const unsigned now = CTimer::GetTimeMS();
+        // Load/retry from gameProcessEvent after renderer initialization, never
+        // from drawHudEvent. Failed path lookups retry every two seconds.
+        if (!faceOverlayReady) loadFaceOverlay(now);
+
         const float health = ped->GetHealth();
         if (!active) {
             last = now;
@@ -520,5 +558,5 @@ ON_MOD_UNLOAD() {
     resetEpisode();
     if (faceOverlay.m_pTexture) faceOverlay.Delete();
     faceOverlayReady = false;
-    faceOverlayAttempted = false;
+    faceOverlayRetryAt = 0;
 }
