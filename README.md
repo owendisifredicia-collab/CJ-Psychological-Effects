@@ -1,60 +1,65 @@
-# CJ Psychological Effects v0.6 — ARM64 AML
+# CJ Psychological Effects v0.8 — ARM64 AML
 
-GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
+Psychological-horror plugin for GTA San Andreas Android 2.10 (ARM64) using AML.
 
-## Changes in v0.4–v0.8–v0.8–v0.6
+## Release changes
 
-- Attributed kills now reduce stress much more strongly. The relief multiplier also applies to existing AML configurations that already contain the older KillRelief value.
-- Vehicle deaths count when CJ was driving the vehicle: the plugin remembers recently player-driven vehicle pool references for five seconds and matches them against the victim's last damage entity or accident vehicle. Passengers and unrelated NPC-driven cars do not count.
-- The whisper-like audio cue is now the dominant sound during psychological episodes (75% default chance).
-- The whisper is generated locally with noise shaped by changing vocal-formant filters, syllabic breath envelopes, compression, and higher output gain. It is a custom nonverbal whisper texture, not a downloaded voice recording or intelligible spoken phrase.
-- Audio can finish its short cue after the visual episode ends. Killing an attributed NPC or CJ dying still stops the sound immediately.
+**v0.8 — PNG crash fix**
+- Fixed the v0.7 crash caused by passing an absolute PNG filepath to `CSprite2d::SetTexture`. That method resolves texture names from the active TXD; it does not load a filesystem image.
+- The new path reads the PNG through RenderWare, validates its dimensions and depth, creates a raster and texture, then attaches the valid `RwTexture` to the HUD sprite.
+- PNG loading runs during the game-process event after renderer initialization, not from the HUD draw callback.
+- If the PNG is missing or cannot be decoded, the photo overlay is disabled rather than drawing an invalid texture.
 
-## Changes in v0.6
-
-- Replaced the old human-shaped shadow silhouettes with animated, abstract face apparitions drawn directly by the HUD renderer.
-- Faces are shown during every psychological episode. The number increases from one to four as accumulated stress rises.
-- Each face uses asymmetrical eyes, a fractured facial bridge, a hollow mouth, subtle drift, and flicker. Apparitions stay near screen edges so they do not cover the center of gameplay.
-- No external texture pack or extra image files are required.
-- The new `Visuals / AbstractFaces` setting controls the effect. Existing installations fall back to the legacy `Visuals / ShadowFigure` value if `AbstractFaces` has not been set.
-
-## Changes in v0.7
-
-- Replaced the procedural geometric faces from v0.6 with a photo-textured, grayscale apparition overlay derived from the selected first face image.
-- The PNG is converted to a soft alpha overlay: the two faces remain visible while the empty center/background fades out, avoiding an opaque rectangular screen image.
-- The overlay is drawn full-screen during stress episodes, with flicker and opacity modulation. It can partially cover gameplay by design.
-- Place `cjfx_faces_overlay.png` in the same folder as `libCJPsychologicalEffects.so`. The plugin resolves its own library path and loads the PNG from that directory.
-- No texture pack or game TXD replacement is needed.
-
-## Changes in v0.8
-
-- Fixed the photo overlay crash from v0.7. The previous code passed an absolute PNG filepath to `CSprite2d::SetTexture`, but that function performs a texture-name lookup in the current TXD rather than loading a disk image.
-- The new loader reads the PNG through RenderWare's image reader, validates dimensions/depth, creates a texture raster, copies the image into the raster, and attaches the resulting `RwTexture` directly to the HUD sprite.
-- Loading occurs from the game-process event after the renderer is initialized, not during the HUD draw callback.
-- Missing/unsupported image files fail closed: the overlay stays disabled rather than attempting to draw an invalid texture.
+**v0.7 — Photo-textured faces**
+- Replaced geometric faces with a grayscale photo-textured hallucination overlay.
+- The empty center/background is faded to transparency, leaving the two face apparitions.
+- The overlay can partially cover gameplay during stress episodes.
 - Keep `cjfx_faces_overlay.png` beside `libCJPsychologicalEffects.so`.
 
-## Configuration additions
+**v0.6 — Abstract face hallucinations**
+- Replaced the human-shaped shadow silhouettes with abstract face apparitions.
+- One to four faces appeared according to accumulated stress, with asymmetrical features, drift, and flicker.
 
-AML creates/updates the mod configuration automatically. Settings are read from the AML config for net.cj.psychologicaleffects.
+**v0.5 — Zero-floor vignette**
+- Removed the fixed minimum alpha from the vignette and wash, so stress at zero produces no permanent dark border.
+- After an attributed kill, opacity is reset to zero.
+
+**v0.4 — Kill relief, vehicle attribution, and whisper**
+- Added a configurable kill-relief multiplier to existing AML configurations.
+- Vehicle deaths are attributed when CJ was the actual driver and the victim records the vehicle as its last damage entity or accident vehicle.
+- Added a procedural, nonverbal whisper-like sound. It is not a recorded human voice or spoken dialogue.
+
+## Installation
+
+The complete v0.8 package contains two required files:
+- `libCJPsychologicalEffects.so`
+- `cjfx_faces_overlay.png`
+
+Place both files in the same AML mod folder. Do not rename them. Back up the previous version before replacing it.
+
+If the PNG is missing or unsupported, the photo overlay stays disabled; the remaining stress, vignette, and audio systems remain available.
+
+## Configuration
+
+AML creates or updates the configuration for `net.cj.psychologicaleffects`.
 
 | Section | Key | Default | Meaning |
 |---|---|---:|---|
+| General | Enabled | true | Enables the mod |
+| General | VisualEffects | true | Enables visual effects |
+| General | AudioEffects | true | Enables audio effects |
+| Visuals | AbstractFaces | true | Enables the photo face overlay |
+| Visuals | ScreenInterference | true | Enables screen-band interference |
 | PsychologicalEffects | KillRelief | 0.60 | Base stress reduction per attributed kill |
-| PsychologicalEffects | KillReliefMultiplier | 1.7 | Multiplies the existing KillRelief value; 0.60 × 1.7 is enough to clear nearly all stress |
-| PsychologicalEffects | WhisperChancePercent | 75 | Chance that a psychological episode plays the whisper cue |
-| PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized whisper gain (0.5–2.5) |\n| Visuals | AbstractFaces | true | Enables animated abstract face apparitions during stress episodes |
+| PsychologicalEffects | KillReliefMultiplier | 1.7 | Multiplies the base kill relief |
+| PsychologicalEffects | WhisperChancePercent | 75 | Chance that an episode uses the whisper cue |
+| PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized whisper gain (0.5–2.5) |
 
-All previous v0.3 settings remain available. For the complete list, see the table in the earlier v0.3 README history or inspect the AML-generated INI.
+Other v0.3 settings remain available in the AML-generated INI, including stress accumulation, damage pressure, hallucination threshold, episode cooldown, and vignette strength.
 
-## Attribution details and limitations
+## Limitations and test status
 
-Direct deaths attributed to CJ still count. For vehicle deaths, the plugin records the pool reference of a vehicle only while CJ is its actual driver. It keeps that reference for five seconds after he leaves, then checks whether the dead NPC records that vehicle as its last damage entity or accident vehicle. This supports deaths detected just after an impact or immediately after CJ exits. Pool polling remains best-effort at 10 Hz; very delayed deaths, mission-script deaths, or unusual physics attribution can still be missed.
-
-The whisper is procedural and nonverbal. It should sound more voice-like and prominent than v0.3, but it is not a human recording or spoken dialogue. Other cues remain synthesized as well.
-
-## Build and install
-
-The Android ARM64 GitHub Actions workflow builds libCJPsychologicalEffects.so for arm64-v8a. Download the CJPsychologicalEffects-v0.6-ARM64 artifact from the Actions run, extract the shared library and the accompanying `cjfx_faces_overlay.png`, then place both files next to each other in the AML mod folder for GTA SA Android 2.10 ARM64.
-
-CI success confirms compilation, not in-game compatibility. Test on the target device before replacing your backup.
+- Vehicle-kill attribution is best-effort and may miss delayed or mission-scripted deaths.
+- Whisper audio is procedural and nonverbal.
+- Android ARM64 CI compilation and core tests passing confirms build validity, not device runtime behavior.
+- The PNG decoder, GLES texture creation, alpha blending, HUD appearance, and cleanup must still be verified in-game on the target device.
