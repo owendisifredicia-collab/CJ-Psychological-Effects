@@ -107,7 +107,7 @@ void vignette(float strength) {
 ON_MOD_LOAD() {
     Events::gameProcessEvent += []() {
         auto* ped = FindPlayerPed(-1);
-        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = pulse = nextPulse = scanWait = 0.f; seen.clear(); return; }
+        if (!ped) { if (active) resetEpisode(); active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = pulse = nextPulse = scanWait = 0.f; seen.clear(); return; }
         unsigned now = CTimer::GetTimeMS();
         float health = ped->GetHealth();
         if (!active) { last = now; active = true; previousHealth = health; return; }
@@ -133,9 +133,9 @@ ON_MOD_LOAD() {
         // Brief visual episodes separated by quiet intervals.
         nextPulse -= dt;
         tickEpisode(dt);
-        if (pulse <= 0.f && episode >= 0 && episodeLeft > 1.7f) {
+        if (episode >= 0 && episodeLeft > 1.7f) {
             pulse = 1.f;
-            nextPulse = 12.f + 23.f * (0.5f + 0.5f * std::sin(now * 0.0017f));
+            // Keep the episode scheduler's cooldown.
         }
         pulse = std::max(0.f, pulse - dt * 0.65f);
         float target = std::max(idleStress * 0.45f + pulse * 0.25f, std::max(low * 0.65f, pressure));
