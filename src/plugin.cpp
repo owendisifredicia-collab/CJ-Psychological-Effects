@@ -4,12 +4,13 @@
 #include <aml-psdk/game_sa/engine/RsGlobal.h>
 #include <aml-psdk/game_sa/engine/Sprite2d.h>
 #include <aml-psdk/game_sa/entity/PlayerPed.h>
-#include "effects.hpp"
+#include <algorithm>
 
 MYMOD(net.cj.psychologicaleffects, CJ Psychological Effects, 0.1, CJFX)
 
 namespace {
-cjfx::Engine engine;
+float pressure = 0.f;
+float quiet = 0.f;
 unsigned last = 0;
 bool active = false;
 float previousHealth = -1.f;
@@ -32,22 +33,26 @@ void vignette(float strength) {
 ON_MOD_LOAD() {
     Events::gameProcessEvent += []() {
         auto* ped = FindPlayerPed(-1);
-        if (!ped) { active = false; previousHealth = -1.f; opacity = 0.f; engine.event(-4.f); return; }
+        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = 0.f; return; }
         unsigned now = CTimer::GetTimeMS();
-        if (!active) { last = now; active = true; previousHealth = ped->GetHealth(); return; }
+        float health = ped->GetHealth();
+        if (!active) { last = now; active = true; previousHealth = health; return; }
         float dt = (now - last) * 0.001f;
         last = now;
-        if (dt <= 0 || dt > 0.25f) return;
-        // Trigger only on observed health loss; healing and spawn are not threats.
-        float health = ped->GetHealth();
-        if (health > 0.f && previousHealth > health) {
-            float loss = previousHealth - health;
-            engine.event(std::min(3.f, 1.f + loss * 0.08f));
+        if (dt <= 0.f || dt > 0.25f) { previousHealth = health; return; }
+        if (health <= 0.f) { previousHealth = health; opacity = pressure = quiet = 0.f; return; }
+        // Damage refreshes pressure; a quiet period prevents flicker between hits.
+        if (previousHealth > 0.f && previousHealth > health) {
+            pressure = std::min(1.f, pressure + 0.18f + (previousHealth - health) * 0.015f);
+            quiet = 3.f;
         }
         previousHealth = health;
-        engine.tick(dt);
-        float target = engine.effect() == cjfx::Effect::None ? 0.f : std::min(1.f, engine.intensity() / 3.f);
-        float rate = target > opacity ? 2.f : 1.f;
+        quiet = std::max(0.f, quiet - dt);
+        if (quiet <= 0.f) pressure = std::max(0.f, pressure - dt * 0.35f);
+        // Critical health maintains a visual floor even between damage events.
+        float low = std::clamp((35.f - health) / 25.f, 0.f, 1.f);
+        float target = std::max(low * 0.65f, pressure);
+        float rate = target > opacity ? 2.f : 0.8f;
         opacity += std::clamp(target - opacity, -rate * dt, rate * dt);
     };
     Events::drawHudEvent += []() {
