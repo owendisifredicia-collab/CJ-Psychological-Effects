@@ -127,115 +127,127 @@ void loadFaceOverlay(unsigned now) {
         static_cast<int32_t>(now - faceOverlayRetryAt) < 0) return;
     faceOverlayRetryAt = now + 2000u;
 
-    // Resolve the asset beside the loaded .so first, then one or two parent
-    // folders up. This covers AML installations using either a flat mods folder
-    // or one folder per mod.
-    Dl_info info{};
-    if (!dladdr(reinterpret_cast<void*>(&loadFaceOverlay), &info) ||
-        !info.dli_fname || !*info.dli_fname) {
-        __android_log_print(ANDROID_LOG_WARN, "CJFX", "dladdr could not resolve plugin path");
+    // Build the hallucination texture procedurally in RenderWare memory.
+    // No PNG file, path lookup, or filesystem permission is required.
+    constexpr int kSize = 512;
+    RwImage* image = RwImageCreate(kSize, kSize, 32);
+    if (!image || !RwImageAllocatePixels(image) || !image->cpPixels ||
+        image->stride < kSize * 4) {
+        faceLog("Embedded face image allocation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded face image allocation failed");
+        if (image) RwImageDestroy(image);
         return;
     }
 
-    std::string modulePath(info.dli_fname);
-    const size_t slash = modulePath.find_last_of('/');
-    if (slash == std::string::npos) return;
-    std::string directory = modulePath.substr(0, slash + 1);
-
-    static bool searchLogged = false;
-    if (!searchLogged) {
-        __android_log_print(ANDROID_LOG_INFO, "CJFX",
-            "Face PNG lookup: %s/cjfx_faces_overlay.png", directory.c_str());
-        faceLog("Looking for PNG beside module: %s", directory.c_str());
-        searchLogged = true;
-    }
-
-    std::vector<std::string> candidates = {
-        directory + "cjfx_faces_overlay.png",
-        directory + "../cjfx_faces_overlay.png",
-        directory + "../../cjfx_faces_overlay.png"
+    auto gaussian = [](float x, float y, float cx, float cy, float rx, float ry) {
+        const float dx = (x - cx) / rx;
+        const float dy = (y - cy) / ry;
+        return std::exp(-(dx * dx + dy * dy));
     };
+    auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
 
-    bool found = false;
-    for (const std::string& path : candidates) {
-        if (access(path.c_str(), R_OK) != 0) continue;
+    for (int y = 0; y < kSize; ++y) {
+        auto* row = image->cpPixels + y * image->stride;
+        std::fill(row, row + kSize * 4, 0);
+        for (int x = 0; x < kSize; ++x) {
+            const float fx = static_cast<float>(x);
+            const float fy = static_cast<float>(y);
+            const float warp = 1.f + 0.025f * std::sin(fy * 0.041f) +
+                               0.012f * std::sin(fx * 0.029f + fy * 0.073f);
+            const float nx = (fx - 266.f) / (144.f * warp);
+            const float ny = (fy - 258.f) / 194.f;
+            const float headR = nx * nx + ny * ny;
+            const float head = clamp01((1.12f - headR) * 8.5f);
 
-        found = true;
-        faceLog("Readable PNG: %s", path.c_str());
-        // RwImageRead depends on a registered extension callback. Use the
-        // RenderWare PNG reader directly so PNG support does not depend on TXD
-        // or image-format registration state.
-        RwImage* image = RtPNGImageRead(path.c_str());
-        if (!image) {
-            faceLog("PNG decode failed");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "PNG file found but RtPNGImageRead failed: %s", path.c_str());
-            return;
+            // A second, weaker face sits behind the main apparition.
+            const float sx = (fx - 120.f) / 75.f;
+            const float sy = (fy - 327.f) / 132.f;
+            const float shadowHead = clamp01((1.05f - sx * sx - sy * sy) * 8.f) * 0.34f;
+            const float shape = std::max(head, shadowHead);
+            if (shape <= 0.002f) continue;
+
+            float shade = 112.f;
+            shade += 30.f * gaussian(fx, fy, 267.f, 140.f, 92.f, 74.f);
+            shade += 25.f * gaussian(fx, fy, 205.f, 286.f, 34.f, 86.f);
+            shade += 25.f * gaussian(fx, fy, 327.f, 286.f, 34.f, 86.f);
+            shade -= 83.f * gaussian(fx, fy, 215.f, 221.f, 48.f, 29.f);
+            shade -= 88.f * gaussian(fx, fy, 318.f, 218.f, 49.f, 31.f);
+            shade += 30.f * gaussian(fx, fy, 214.f, 237.f, 10.f, 5.f);
+            shade += 28.f * gaussian(fx, fy, 318.f, 234.f, 9.f, 5.f);
+            shade += 29.f * gaussian(fx, fy, 265.f, 299.f, 14.f, 70.f);
+            shade -= 28.f * gaussian(fx, fy, 234.f, 352.f, 15.f, 9.f);
+            shade -= 30.f * gaussian(fx, fy, 286.f, 352.f, 15.f, 9.f);
+
+            const float mouth = gaussian(fx, fy, 263.f, 410.f, 51.f, 25.f);
+            shade -= 105.f * mouth;
+            shade += 27.f * gaussian(fx, fy, 263.f, 390.f, 58.f, 9.f);
+            // Fine, irregular grain prevents the face from looking like a flat icon.
+            uint32_t noise = static_cast<uint32_t>(x * 374761393u) ^
+                             static_cast<uint32_t>(y * 668265263u) ^ 0x9E3779B9u;
+            noise ^= noise >> 13; noise *= 1274126177u; noise ^= noise >> 16;
+            shade += static_cast<float>(static_cast<int>(noise & 15u) - 7);
+            shade = std::clamp(shade, 12.f, 190.f);
+
+            float alpha = head * 0.74f + shadowHead * 0.25f;
+            // Cut the empty background cleanly and soften the facial outline.
+            alpha = clamp01(alpha) * 218.f;
+            const uint8_t gray = static_cast<uint8_t>(shade);
+            auto* pixel = row + x * 4;
+            pixel[0] = gray;
+            pixel[1] = static_cast<uint8_t>(std::min(255, gray + 1));
+            pixel[2] = static_cast<uint8_t>(std::min(255, gray + 5));
+            pixel[3] = static_cast<uint8_t>(alpha);
         }
+    }
 
-        if (image->width <= 0 || image->height <= 0 ||
-            image->width > 2048 || image->height > 2048 ||
-            image->depth < 24 || image->depth > 32) {
-            faceLog("Unsupported PNG dimensions or depth");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "PNG has unsupported dimensions/depth: %dx%d depth=%d",
-                image->width, image->height, image->depth);
-            RwImageDestroy(image);
-            return;
-        }
-
-        RwInt32 width = 0, height = 0, depth = 0, format = 0;
-        if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
-                                     &width, &height, &depth, &format) ||
-            width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
-            depth <= 0) {
-            faceLog("Raster format failed");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "RwImageFindRasterFormat failed for %s", path.c_str());
-            RwImageDestroy(image);
-            return;
-        }
-
-        RwRaster* raster = RwRasterCreate(
-            width, height, depth, rwRASTERTYPETEXTURE | format);
-        if (!raster) {
-            faceLog("Raster creation failed");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "RwRasterCreate failed for %s", path.c_str());
-            RwImageDestroy(image);
-            return;
-        }
-
-        if (!RwRasterSetFromImage(raster, image)) {
-            faceLog("Raster upload failed");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "RwRasterSetFromImage failed for %s", path.c_str());
-            RwRasterDestroy(raster);
-            RwImageDestroy(image);
-            return;
-        }
-
-        RwTexture* texture = RwTextureCreate(raster);
+    RwInt32 width = 0, height = 0, depth = 0, format = 0;
+    if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
+                                 &width, &height, &depth, &format) ||
+        width <= 0 || height <= 0 || width > 1024 || height > 1024 ||
+        depth <= 0) {
+        faceLog("Embedded face raster format lookup failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded face raster format lookup failed");
         RwImageDestroy(image);
-        if (!texture) {
-            faceLog("Texture creation failed");
-            __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-                "RwTextureCreate failed for %s", path.c_str());
-            RwRasterDestroy(raster);
-            return;
-        }
-
-        RwTextureSetFilterMode(texture, rwFILTERLINEAR);
-        RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
-        faceOverlay.m_pTexture = texture;
-        faceOverlayReady = true;
-        faceLog("Texture loaded successfully: %s %dx%d", path.c_str(), width, height);
-        __android_log_print(ANDROID_LOG_INFO, "CJFX",
-            "Face overlay loaded successfully: %s (%dx%d)", path.c_str(), width, height);
         return;
     }
-    static bool missingLogged = false;
-    if (!found && !missingLogged) { faceLog("PNG not readable in any search path"); missingLogged = true; }
+
+    RwRaster* raster = RwRasterCreate(
+        width, height, depth, rwRASTERTYPETEXTURE | format);
+    if (!raster) {
+        faceLog("Embedded face raster creation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded face raster creation failed");
+        RwImageDestroy(image);
+        return;
+    }
+    if (!RwRasterSetFromImage(raster, image)) {
+        faceLog("Embedded face raster upload failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded face raster upload failed");
+        RwRasterDestroy(raster);
+        RwImageDestroy(image);
+        return;
+    }
+
+    RwTexture* texture = RwTextureCreate(raster);
+    RwImageDestroy(image);
+    if (!texture) {
+        faceLog("Embedded face texture creation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded face texture creation failed");
+        RwRasterDestroy(raster);
+        return;
+    }
+
+    RwTextureSetFilterMode(texture, rwFILTERLINEAR);
+    RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
+    faceOverlay.m_pTexture = texture;
+    faceOverlayReady = true;
+    faceLog("Embedded face texture created successfully: %dx%d", width, height);
+    __android_log_print(ANDROID_LOG_INFO, "CJFX",
+        "Embedded face texture created successfully: %dx%d", width, height);
 }
 
 void drawFaceOverlay(float flicker) {
