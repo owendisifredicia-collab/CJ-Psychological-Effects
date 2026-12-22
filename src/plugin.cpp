@@ -12,7 +12,7 @@
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.3, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.4, CJFX)
 
 namespace {
 struct Settings {
