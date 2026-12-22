@@ -12,7 +12,7 @@
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.4, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.5, CJFX)
 
 namespace {
 struct Settings {
@@ -117,7 +117,7 @@ void calmAfterKill() {
     pressure = 0.f;
     quiet = 0.f;
     pulse = 0.f;
-    opacity = std::max(0.f, opacity - 0.70f);
+    opacity = 0.f;
     resetEpisode();
     nextPulse = 3.f;
 }
@@ -278,7 +278,7 @@ void wash(float strength) {
     const float h = RsGlobal.maximumHeight;
     if (w <= 0.f || h <= 0.f || strength <= 0.f) return;
     const unsigned char alpha =
-        static_cast<unsigned char>(std::clamp(7.f + 22.f * strength, 0.f, 45.f));
+        static_cast<unsigned char>(std::clamp(22.f * strength, 0.f, 45.f));
     const CRGBA cold(92, 99, 112, alpha);
     CSprite2d::DrawRect(CRect(0.f, 0.f, w, h), cold, cold, cold, cold);
 }
@@ -292,7 +292,7 @@ void vignette(float strength, float beat) {
 
     const int layers = 10;
     const float maxAlpha = std::clamp(
-        (72.f + 112.f * strength + 12.f * beat) * settings.vignetteStrength,
+        (112.f * strength + 12.f * beat * strength) * settings.vignetteStrength,
         0.f, 224.f);
     const float edgeW = w * 0.25f;
     const float edgeH = h * 0.29f;
