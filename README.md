@@ -7,7 +7,7 @@ Psychological-horror plugin for GTA San Andreas Android 2.10 (ARM64) using AML.
 **v0.9 — PNG decoder and spoken whisper fix**
 - Reads the image with RenderWare's explicit RtPNGImageRead callback instead of relying on RwImageRead extension registration.
 - Searches beside the loaded .so and up to two parent folders, retries lookup when the asset is not yet readable, and logs loader failures under Android log tag CJFX.
-- Replaces filtered-noise whisper audio with an original synthesized spoken word: “kill”. Other radio-like noise cues are removed; a failed whisper chance roll is silent.
+- Replaces filtered-noise whisper audio with an original synthesized spoken word: “kill”. Every hallucination episode speaks the word when AudioEffects is enabled; radio-like noise cues are removed.
 
 
 **v0.8 — PNG crash fix**
@@ -58,7 +58,6 @@ AML creates or updates the configuration for `net.cj.psychologicaleffects`.
 | Visuals | ScreenInterference | true | Enables screen-band interference |
 | PsychologicalEffects | KillRelief | 0.60 | Base stress reduction per attributed kill |
 | PsychologicalEffects | KillReliefMultiplier | 1.7 | Multiplies the base kill relief |
-| PsychologicalEffects | WhisperChancePercent | 75 | Chance an episode speaks “kill”; otherwise that episode is silent |
 | PsychologicalEffects | WhisperVolume | 1.85 | Relative synthesized “kill” voice gain (0.5–2.5) |
 
 Other v0.3 settings remain available in the AML-generated INI, including stress accumulation, damage pressure, hallucination threshold, episode cooldown, and vignette strength.
