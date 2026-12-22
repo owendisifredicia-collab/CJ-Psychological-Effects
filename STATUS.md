@@ -1,12 +1,10 @@
-# Status
+# Status — v1.1 embedded single file
 
-- Version: 0.9
-- Branch: cjfx-v09-face-png-kill-voice
-- Target: GTA SA Android 2.10, ARM64, AML.
-- Face PNG now uses the explicit RenderWare RtPNGImageRead decoder rather than extension-dependent RwImageRead.
-- Asset lookup checks beside the loaded .so and two parent directories; missing-file lookups retry every two seconds.
-- Loader diagnostics use Android log tag CJFX.
-- Face texture is set to linear filtering and clamp addressing.
-- Audio cue is synthesized voiced speech for the word “kill” on every hallucination episode when AudioEffects is enabled; nonverbal radio-like fallback cues were removed.
-- Preserves stress accumulation, damage pressure, vignette behavior, kill relief, vehicle attribution, episode timing, and existing configuration keys.
-- CI build/core tests must pass. Target-device testing is still required for PNG decoding, GPU texture creation, alpha blending, HUD rendering, speech intelligibility, and audio routing.
+- Branch: cjfx-v11-embedded-single-so
+- Target: GTA San Andreas Android 2.10, ARM64, AML.
+- Face asset: generated as RGBA pixels in memory and converted to a RenderWare texture; no external PNG or filesystem search.
+- Whisper asset: existing 22,914-sample mono 16-bit / 22,050 Hz PCM embedded as zlib-compressed base64 and inflated to a size-checked in-memory buffer.
+- Audio: OpenSL ES player initialization and playback errors logged under Android tag CJFX.
+- Package: one file, libCJPsychologicalEffects.so.
+- Build validation: GitHub Actions checks ELF64 and AArch64 headers.
+- Runtime validation: requires installation and testing on GTA SA Android 2.10 ARM64; face rendering and audio audibility are not claimed as device-tested.
