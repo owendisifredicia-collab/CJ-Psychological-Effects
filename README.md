@@ -2,7 +2,7 @@
 
 GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
 
-## Changes in v0.4–v0.7–v0.6
+## Changes in v0.4–v0.8–v0.8–v0.6
 
 - Attributed kills now reduce stress much more strongly. The relief multiplier also applies to existing AML configurations that already contain the older KillRelief value.
 - Vehicle deaths count when CJ was driving the vehicle: the plugin remembers recently player-driven vehicle pool references for five seconds and matches them against the victim's last damage entity or accident vehicle. Passengers and unrelated NPC-driven cars do not count.
@@ -25,6 +25,14 @@ GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
 - The overlay is drawn full-screen during stress episodes, with flicker and opacity modulation. It can partially cover gameplay by design.
 - Place `cjfx_faces_overlay.png` in the same folder as `libCJPsychologicalEffects.so`. The plugin resolves its own library path and loads the PNG from that directory.
 - No texture pack or game TXD replacement is needed.
+
+## Changes in v0.8
+
+- Fixed the photo overlay crash from v0.7. The previous code passed an absolute PNG filepath to `CSprite2d::SetTexture`, but that function performs a texture-name lookup in the current TXD rather than loading a disk image.
+- The new loader reads the PNG through RenderWare's image reader, validates dimensions/depth, creates a texture raster, copies the image into the raster, and attaches the resulting `RwTexture` directly to the HUD sprite.
+- Loading occurs from the game-process event after the renderer is initialized, not during the HUD draw callback.
+- Missing/unsupported image files fail closed: the overlay stays disabled rather than attempting to draw an invalid texture.
+- Keep `cjfx_faces_overlay.png` beside `libCJPsychologicalEffects.so`.
 
 ## Configuration additions
 
