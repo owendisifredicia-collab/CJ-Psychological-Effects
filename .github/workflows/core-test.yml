@@ -1,0 +1,9 @@
+name: Core tests
+on: [push, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run core tests
+        run: g++ -std=c++17 -Wall -Wextra -pedantic tests/core.cpp -o core-test && ./core-test
