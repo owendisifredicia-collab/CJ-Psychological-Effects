@@ -1,4 +1,4 @@
-name: Android ARM64 v1.1 embedded
+name: Android ARM64 v1.2 original photo face
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -26,6 +26,6 @@ jobs:
           readelf -h libs/arm64-v8a/libCJPsychologicalEffects.so | grep -E 'Machine:.*AArch64'
       - uses: actions/upload-artifact@v4
         with:
-          name: CJPsychologicalEffects-v1.1-ARM64
+          name: CJPsychologicalEffects-v1.2-ARM64
           path: libs/arm64-v8a/libCJPsychologicalEffects.so
           if-no-files-found: error
