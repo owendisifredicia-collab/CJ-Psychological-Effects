@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <zlib.h>
 #include <cstdio>
 #include <cstdarg>
 #include <dlfcn.h>
@@ -20,6 +23,7 @@
 #include <unistd.h>
 #include <vector>
 #include "cues.hpp"
+#include "face_asset.hpp"
 
 MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 1.0, CJFX)
 
@@ -122,84 +126,94 @@ void faceLog(const char* format, ...) {
     std::fclose(file);
 }
 
+int faceBase64Value(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+bool decodeFaceBase64(std::vector<uint8_t>& out) {
+    out.clear();
+    unsigned accumulator = 0;
+    int bits = 0;
+    for (const char* p = cjfx_embedded::kFaceRgbaDeflateB64; *p; ++p) {
+        if (*p == '=') break;
+        const int value = faceBase64Value(*p);
+        if (value < 0) continue;
+        accumulator = (accumulator << 6) | static_cast<unsigned>(value);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<uint8_t>((accumulator >> bits) & 0xffu));
+        }
+    }
+    return !out.empty();
+}
+
 void loadFaceOverlay(unsigned now) {
     if (faceOverlayReady ||
         static_cast<int32_t>(now - faceOverlayRetryAt) < 0) return;
     faceOverlayRetryAt = now + 2000u;
 
-    // Build the hallucination texture procedurally in RenderWare memory.
-    // No PNG file, path lookup, or filesystem permission is required.
-    constexpr int kSize = 512;
-    RwImage* image = RwImageCreate(kSize, kSize, 32);
-    if (!image || !RwImageAllocatePixels(image) || !image->cpPixels ||
-        image->stride < kSize * 4) {
-        faceLog("Embedded face image allocation failed");
+    constexpr RwInt32 kWidth = static_cast<RwInt32>(cjfx_embedded::kFaceWidth);
+    constexpr RwInt32 kHeight = static_cast<RwInt32>(cjfx_embedded::kFaceHeight);
+    constexpr size_t kRowBytes = static_cast<size_t>(kWidth) * 4u;
+    constexpr size_t kRawBytes = kRowBytes * static_cast<size_t>(kHeight);
+
+    std::vector<uint8_t> compressed;
+    if (!decodeFaceBase64(compressed)) {
+        faceLog("Embedded photo face base64 decode failed");
         __android_log_print(ANDROID_LOG_ERROR, "CJFX",
-            "Embedded face image allocation failed");
+            "Embedded photo face base64 decode failed");
+        return;
+    }
+
+    RwImage* image = RwImageCreate(kWidth, kHeight, 32);
+    if (!image || !RwImageAllocatePixels(image) || !image->cpPixels ||
+        image->stride < static_cast<RwInt32>(kRowBytes)) {
+        faceLog("Embedded photo face image allocation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded photo face image allocation failed");
         if (image) RwImageDestroy(image);
         return;
     }
 
-    auto gaussian = [](float x, float y, float cx, float cy, float rx, float ry) {
-        const float dx = (x - cx) / rx;
-        const float dy = (y - cy) / ry;
-        return std::exp(-(dx * dx + dy * dy));
-    };
-    auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
-
-    for (int y = 0; y < kSize; ++y) {
-        auto* row = image->cpPixels + y * image->stride;
-        std::fill(row, row + kSize * 4, 0);
-        for (int x = 0; x < kSize; ++x) {
-            const float fx = static_cast<float>(x);
-            const float fy = static_cast<float>(y);
-            const float warp = 1.f + 0.025f * std::sin(fy * 0.041f) +
-                               0.012f * std::sin(fx * 0.029f + fy * 0.073f);
-            const float nx = (fx - 266.f) / (144.f * warp);
-            const float ny = (fy - 258.f) / 194.f;
-            const float headR = nx * nx + ny * ny;
-            const float head = clamp01((1.12f - headR) * 8.5f);
-
-            // A second, weaker face sits behind the main apparition.
-            const float sx = (fx - 120.f) / 75.f;
-            const float sy = (fy - 327.f) / 132.f;
-            const float shadowHead = clamp01((1.05f - sx * sx - sy * sy) * 8.f) * 0.34f;
-            const float shape = std::max(head, shadowHead);
-            if (shape <= 0.002f) continue;
-
-            float shade = 112.f;
-            shade += 30.f * gaussian(fx, fy, 267.f, 140.f, 92.f, 74.f);
-            shade += 25.f * gaussian(fx, fy, 205.f, 286.f, 34.f, 86.f);
-            shade += 25.f * gaussian(fx, fy, 327.f, 286.f, 34.f, 86.f);
-            shade -= 83.f * gaussian(fx, fy, 215.f, 221.f, 48.f, 29.f);
-            shade -= 88.f * gaussian(fx, fy, 318.f, 218.f, 49.f, 31.f);
-            shade += 30.f * gaussian(fx, fy, 214.f, 237.f, 10.f, 5.f);
-            shade += 28.f * gaussian(fx, fy, 318.f, 234.f, 9.f, 5.f);
-            shade += 29.f * gaussian(fx, fy, 265.f, 299.f, 14.f, 70.f);
-            shade -= 28.f * gaussian(fx, fy, 234.f, 352.f, 15.f, 9.f);
-            shade -= 30.f * gaussian(fx, fy, 286.f, 352.f, 15.f, 9.f);
-
-            const float mouth = gaussian(fx, fy, 263.f, 410.f, 51.f, 25.f);
-            shade -= 105.f * mouth;
-            shade += 27.f * gaussian(fx, fy, 263.f, 390.f, 58.f, 9.f);
-            // Fine, irregular grain prevents the face from looking like a flat icon.
-            uint32_t noise = static_cast<uint32_t>(x * 374761393u) ^
-                             static_cast<uint32_t>(y * 668265263u) ^ 0x9E3779B9u;
-            noise ^= noise >> 13; noise *= 1274126177u; noise ^= noise >> 16;
-            shade += static_cast<float>(static_cast<int>(noise & 15u) - 7);
-            shade = std::clamp(shade, 12.f, 190.f);
-
-            float alpha = head * 0.74f + shadowHead * 0.25f;
-            // Cut the empty background cleanly and soften the facial outline.
-            alpha = clamp01(alpha) * 218.f;
-            const uint8_t gray = static_cast<uint8_t>(shade);
-            auto* pixel = row + x * 4;
-            pixel[0] = gray;
-            pixel[1] = static_cast<uint8_t>(std::min(255, gray + 1));
-            pixel[2] = static_cast<uint8_t>(std::min(255, gray + 5));
-            pixel[3] = static_cast<uint8_t>(alpha);
-        }
+    auto* decoded = static_cast<uint8_t*>(std::malloc(kRawBytes));
+    if (!decoded) {
+        faceLog("Embedded photo face pixel allocation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded photo face pixel allocation failed");
+        RwImageDestroy(image);
+        return;
     }
+
+    uLongf decodedBytes = static_cast<uLongf>(kRawBytes);
+    const int inflateStatus = uncompress(
+        reinterpret_cast<Bytef*>(decoded), &decodedBytes,
+        reinterpret_cast<const Bytef*>(compressed.data()),
+        static_cast<uLong>(compressed.size()));
+    if (inflateStatus != Z_OK || decodedBytes != kRawBytes) {
+        faceLog("Embedded photo face inflate failed: status=%d bytes=%lu expected=%lu",
+            inflateStatus, static_cast<unsigned long>(decodedBytes),
+            static_cast<unsigned long>(kRawBytes));
+        __android_log_print(ANDROID_LOG_ERROR, "CJFX",
+            "Embedded photo face inflate failed: status=%d bytes=%lu expected=%lu",
+            inflateStatus, static_cast<unsigned long>(decodedBytes),
+            static_cast<unsigned long>(kRawBytes));
+        std::free(decoded);
+        RwImageDestroy(image);
+        return;
+    }
+
+    for (RwInt32 y = 0; y < kHeight; ++y) {
+        std::memcpy(image->cpPixels + y * image->stride,
+                    decoded + static_cast<size_t>(y) * kRowBytes,
+                    kRowBytes);
+    }
+    std::free(decoded);
 
     RwInt32 width = 0, height = 0, depth = 0, format = 0;
     if (!RwImageFindRasterFormat(image, rwRASTERTYPETEXTURE,
@@ -261,10 +275,14 @@ void drawFaceOverlay(float flicker) {
     const float stress = std::clamp(idleStress, 0.f, 1.f);
     const unsigned char alpha = static_cast<unsigned char>(
         std::clamp((178.f + 65.f * stress) * flicker, 105.f, 245.f));
-    const float side = std::min(h, w) * 0.98f;
-    const float left = (w - side) * 0.5f;
-    const float top = (h - side) * 0.5f;
-    faceOverlay.Draw(left, top, side, side, CRGBA(255, 255, 255, alpha));
+    const float aspect = static_cast<float>(cjfx_embedded::kFaceWidth) /
+                         static_cast<float>(cjfx_embedded::kFaceHeight);
+    if (!std::isfinite(aspect) || aspect <= 0.f) return;
+    const float drawW = std::min(w * 0.98f, h * 0.98f * aspect);
+    const float drawH = drawW / aspect;
+    const float left = (w - drawW) * 0.5f;
+    const float top = (h - drawH) * 0.5f;
+    faceOverlay.Draw(left, top, drawW, drawH, CRGBA(255, 255, 255, alpha));
 }
 
 struct Seen { int id = -1; float health = 0.f; };
@@ -515,7 +533,7 @@ ON_MOD_LOAD() {
 
         const unsigned now = CTimer::GetTimeMS();
         // Load/retry from gameProcessEvent after renderer initialization, never
-        // from drawHudEvent. Failed path lookups retry every two seconds.
+        // from drawHudEvent. Failed embedded texture setup retries every two seconds.
         if (!faceOverlayReady) loadFaceOverlay(now);
 
         const float health = ped->GetHealth();

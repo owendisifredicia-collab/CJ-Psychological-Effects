@@ -14,6 +14,8 @@ jobs:
         with:
           repository: RusJJ/AndroidModLoader
           path: aml
+      - name: Embed original photo face texture
+        run: python3 tools/embed_face_png.py assets/cjfx_faces_overlay.png src/face_asset.hpp --max-width 1024
       - name: Build with NDK
         run: |
           "$ANDROID_NDK_HOME/ndk-build" NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/Android.mk" NDK_APPLICATION_MK="$PWD/Application.mk" NDK_DEBUG=0 -j2

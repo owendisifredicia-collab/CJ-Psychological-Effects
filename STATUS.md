@@ -1,10 +1,11 @@
-# Status — v1.1 embedded single file
+# Status — v1.2 original photo face
 
-- Branch: cjfx-v11-embedded-single-so
+- Working branch: cjfx-v12-original-photo-face
+- Baseline: cjfx-v11-embedded-single-so (unchanged).
 - Target: GTA San Andreas Android 2.10, ARM64, AML.
-- Face asset: generated as RGBA pixels in memory and converted to a RenderWare texture; no external PNG or filesystem search.
-- Whisper asset: existing 22,914-sample mono 16-bit / 22,050 Hz PCM embedded as zlib-compressed base64 and inflated to a size-checked in-memory buffer.
-- Audio: OpenSL ES player initialization and playback errors logged under Android tag CJFX.
+- Face source: original assets/cjfx_faces_overlay.png, copied from branch Muka by reusing its Git blob.
+- Build step: standard-library Python PNG decoder converts non-interlaced 8-bit RGBA to 1024px-wide RGBA, then zlib-compresses/base64-encodes it into a generated header.
+- Runtime: embedded RGBA is decoded, size-checked, copied into RwImage rows, and uploaded using RenderWare raster/texture APIs.
+- Whisper PCM, OpenSL ES playback, stress logic, kill relief, and INI controls are retained from v1.1.
 - Package: one file, libCJPsychologicalEffects.so.
-- Build validation: GitHub Actions checks ELF64 and AArch64 headers.
-- Runtime validation: requires installation and testing on GTA SA Android 2.10 ARM64; face rendering and audio audibility are not claimed as device-tested.
+- Runtime rendering/audio stability remains unverified until device testing.
