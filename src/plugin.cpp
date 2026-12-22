@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <dlfcn.h>
+#include <string>
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.6, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.7, CJFX)
 
 namespace {
 struct Settings {
@@ -92,6 +94,43 @@ int episode = -1;
 float episodeLeft = 0.f;
 unsigned episodeSeed = 17;
 Cues cues;
+
+CSprite2d faceOverlay;
+bool faceOverlayAttempted = false;
+bool faceOverlayReady = false;
+
+void loadFaceOverlay() {
+    if (faceOverlayAttempted) return;
+    faceOverlayAttempted = true;
+
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<void*>(&loadFaceOverlay), &info) ||
+        !info.dli_fname || !*info.dli_fname) return;
+
+    std::string path(info.dli_fname);
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return;
+    path.resize(slash + 1);
+    path += "cjfx_faces_overlay.png";
+
+    faceOverlay.SetTexture(path.c_str());
+    faceOverlayReady = faceOverlay.m_pTexture != nullptr;
+}
+
+void drawFaceOverlay(float flicker) {
+    if (!settings.abstractFaces) return;
+    if (!faceOverlayAttempted) loadFaceOverlay();
+    if (!faceOverlayReady) return;
+
+    const float w = RsGlobal.maximumWidth;
+    const float h = RsGlobal.maximumHeight;
+    if (w <= 0.f || h <= 0.f) return;
+
+    const float stress = std::clamp(idleStress, 0.f, 1.f);
+    const unsigned char alpha = static_cast<unsigned char>(
+        std::clamp((178.f + 65.f * stress) * flicker, 105.f, 245.f));
+    faceOverlay.Draw(0.f, 0.f, w, h, CRGBA(255, 255, 255, alpha));
+}
 
 struct Seen { int id = -1; float health = 0.f; };
 std::vector<Seen> seen;
@@ -202,157 +241,6 @@ void scanKills(CPlayerPed* player) {
     }
 }
 
-void drawFaceQuad(float x1, float y1, float x2, float y2,
-                  float x3, float y3, float x4, float y4,
-                  const CRGBA& color) {
-    CSprite2d::DrawAnyRect(x1, y1, x2, y2, x3, y3, x4, y4,
-                           color, color, color, color);
-}
-
-void drawAbstractFace(float x, float y, float width, float height,
-                      float strength, unsigned variant) {
-    if (!settings.abstractFaces || width <= 0.f || height <= 0.f || strength <= 0.f)
-        return;
-
-    const unsigned char alpha = static_cast<unsigned char>(
-        std::clamp(74.f + 48.f * strength, 42.f, 172.f));
-    const unsigned char rimAlpha = static_cast<unsigned char>(alpha * 0.30f);
-    const unsigned char eyeAlpha = static_cast<unsigned char>(
-        std::clamp(92.f + 40.f * strength, 70.f, 185.f));
-
-    const CRGBA rim(111, 99, 129, rimAlpha);
-    const CRGBA face(5, 6, 14, alpha);
-    const CRGBA shadow(1, 1, 5, alpha);
-    const CRGBA eye(190, 184, 202, eyeAlpha);
-    const CRGBA iris(105, 85, 127, eyeAlpha);
-    const CRGBA mouth(24, 5, 22, alpha);
-    const CRGBA lip(142, 105, 137, static_cast<unsigned char>(eyeAlpha * 0.62f));
-
-    // Uneven horizontal bands create a warped mask without external textures.
-    constexpr float widths[9] = {
-        0.34f, 0.60f, 0.82f, 0.96f, 1.00f, 0.94f, 0.82f, 0.61f, 0.35f
-    };
-    constexpr float offsets[9] = {
-        0.00f, 0.025f, -0.025f, 0.018f, -0.012f,
-        0.028f, -0.032f, 0.018f, -0.015f
-    };
-
-    const float stripHeight = height / 9.f;
-    for (int i = 0; i < 9; ++i) {
-        const float centerX = x + width * (0.5f + offsets[i]);
-        const float y0 = y + stripHeight * i;
-        const float y1 = y + stripHeight * (i + 1) + 1.f;
-        const float bandWidth = width * widths[i];
-        const float haloWidth = bandWidth + width * 0.075f;
-        CSprite2d::DrawRect(
-            CRect(centerX - haloWidth * 0.5f, y0 - 1.f,
-                  centerX + haloWidth * 0.5f, y1 + 1.f), rim);
-        CSprite2d::DrawRect(
-            CRect(centerX - bandWidth * 0.5f, y0,
-                  centerX + bandWidth * 0.5f, y1), face);
-    }
-
-    // Eye sockets are deliberately mismatched and slightly skewed.
-    const float eyeY = y + height * (variant == 1u ? 0.34f : 0.31f);
-    const float leftEyeX = x + width * (variant == 2u ? 0.22f : 0.25f);
-    const float rightEyeX = x + width * (variant == 1u ? 0.70f : 0.66f);
-    const float eyeW = width * (variant == 3u ? 0.23f : 0.19f);
-    const float eyeH = height * (variant == 1u ? 0.055f : 0.043f);
-
-    drawFaceQuad(leftEyeX, eyeY + eyeH * 0.35f,
-                 leftEyeX + eyeW, eyeY,
-                 leftEyeX + eyeW * 0.93f, eyeY + eyeH,
-                 leftEyeX - eyeW * 0.05f, eyeY + eyeH * 1.2f, eye);
-    drawFaceQuad(rightEyeX - eyeW * 0.08f, eyeY,
-                 rightEyeX + eyeW, eyeY + eyeH * 0.18f,
-                 rightEyeX + eyeW * 0.92f, eyeY + eyeH * 1.2f,
-                 rightEyeX, eyeY + eyeH * 0.9f, eye);
-
-    const float pupilSize = width * 0.048f;
-    const float pupilY = eyeY + eyeH * 0.22f;
-    CSprite2d::DrawRect(
-        CRect(leftEyeX + eyeW * 0.45f, pupilY,
-              leftEyeX + eyeW * 0.45f + pupilSize, pupilY + eyeH * 0.62f), shadow);
-    CSprite2d::DrawRect(
-        CRect(rightEyeX + eyeW * 0.34f, pupilY + eyeH * 0.12f,
-              rightEyeX + eyeW * 0.34f + pupilSize * 0.8f,
-              pupilY + eyeH * 0.72f), iris);
-
-    // A fractured bridge and hollow mouth make each face read at a glance.
-    drawFaceQuad(x + width * 0.48f, y + height * 0.39f,
-                 x + width * 0.57f, y + height * 0.42f,
-                 x + width * 0.53f, y + height * 0.56f,
-                 x + width * 0.44f, y + height * 0.53f, rim);
-    drawFaceQuad(x + width * 0.31f, y + height * 0.66f,
-                 x + width * 0.67f, y + height * 0.63f,
-                 x + width * 0.62f, y + height * 0.78f,
-                 x + width * 0.35f, y + height * 0.76f, mouth);
-    drawFaceQuad(x + width * 0.36f, y + height * 0.75f,
-                 x + width * 0.62f, y + height * 0.77f,
-                 x + width * 0.60f, y + height * 0.80f,
-                 x + width * 0.38f, y + height * 0.79f, lip);
-
-    // Some masks carry an extra eye or a broken facial seam.
-    if ((variant & 1u) != 0u) {
-        drawFaceQuad(x + width * 0.44f, y + height * 0.12f,
-                     x + width * 0.57f, y + height * 0.10f,
-                     x + width * 0.59f, y + height * 0.17f,
-                     x + width * 0.43f, y + height * 0.18f, eye);
-    } else {
-        drawFaceQuad(x + width * 0.77f, y + height * 0.43f,
-                     x + width * 0.83f, y + height * 0.46f,
-                     x + width * 0.74f, y + height * 0.57f,
-                     x + width * 0.70f, y + height * 0.52f, rim);
-    }
-}
-
-void drawAbstractFaces(float strength, float flicker) {
-    if (!settings.abstractFaces) return;
-
-    const float w = RsGlobal.maximumWidth;
-    const float h = RsGlobal.maximumHeight;
-    if (w <= 0.f || h <= 0.f) return;
-
-    const float stress = std::clamp(idleStress, 0.f, 1.f);
-    const int count = stress > 0.84f ? 4 : (stress > 0.62f ? 3 :
-                       (stress > 0.40f ? 2 : 1));
-    const float faceW = w * 0.13f;
-    const float faceH = h * 0.22f;
-    const unsigned now = CTimer::GetTimeMS();
-    unsigned random = episodeSeed ^ 0xA53C9E17u;
-
-    // Keep apparitions near the edges so they disturb the view without hiding play.
-    constexpr float positions[5][2] = {
-        {0.025f, 0.25f}, {0.845f, 0.28f}, {0.425f, 0.055f},
-        {0.145f, 0.72f}, {0.755f, 0.72f}
-    };
-
-    for (int i = 0; i < count; ++i) {
-        random = random * 1664525u + 1013904223u;
-        const unsigned slot = (static_cast<unsigned>(i) + episodeSeed % 5u) % 5u;
-        const float jitterX =
-            (static_cast<float>((random >> 8) % 1000u) / 999.f - 0.5f) * w * 0.025f;
-        random = random * 1664525u + 1013904223u;
-        const float jitterY =
-            (static_cast<float>((random >> 8) % 1000u) / 999.f - 0.5f) * h * 0.035f;
-        random = random * 1664525u + 1013904223u;
-
-        const float phase = static_cast<float>(now) * 0.0045f + i * 1.73f;
-        const float driftX = std::sin(phase) * w * 0.006f;
-        const float driftY = std::cos(phase * 0.83f) * h * 0.008f;
-        const float scale = 0.88f +
-            static_cast<float>((random >> 16) % 240u) / 1000.f;
-        const float faceStrength = strength * (0.42f + stress * 0.58f) *
-            flicker * (0.76f + 0.24f * std::fabs(std::sin(phase * 1.7f)));
-        const float x = std::clamp(w * positions[slot][0] + jitterX + driftX,
-                                   0.f, w - faceW * scale);
-        const float y = std::clamp(h * positions[slot][1] + jitterY + driftY,
-                                   0.f, h - faceH * scale);
-        drawAbstractFace(x, y, faceW * scale, faceH * scale,
-                         faceStrength, (random >> 20) & 3u);
-    }
-}
-
 void episodeVisual() {
     if (!settings.visuals || settings.visualStrength <= 0.f) return;
     const float w = RsGlobal.maximumWidth;
@@ -363,8 +251,8 @@ void episodeVisual() {
     const float flicker = 0.48f + 0.52f * std::fabs(std::sin(episodeLeft * 13.f));
     unsigned random = episodeSeed ^ 0x9E3779B9u;
 
-    // Faces appear during every stress episode; higher stress adds more masks.
-    drawAbstractFaces(strength, flicker);
+    // Draw the phototextured transparent faces over the center gameplay view.
+    drawFaceOverlay(flicker);
 
     if ((episode == 0 || episode == 9) && settings.screenBands) {
         const int bars = episode == 9 ? 9 : 5;
@@ -575,4 +463,7 @@ ON_MOD_LOAD() {
 
 ON_MOD_UNLOAD() {
     resetEpisode();
+    if (faceOverlay.m_pTexture) faceOverlay.Delete();
+    faceOverlayReady = false;
+    faceOverlayAttempted = false;
 }
