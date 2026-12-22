@@ -46,6 +46,13 @@ void scanKills(CPlayerPed* player) {
     }
 }
 
+// Neutral wash approximates fading color; not true desaturation.
+void wash(float strength) {
+    float w = RsGlobal.maximumWidth, h = RsGlobal.maximumHeight;
+    if (w <= 0 || h <= 0 || strength <= 0) return;
+    const CRGBA grey(105, 105, 105, static_cast<unsigned char>(30 * strength));
+    CSprite2d::DrawRect(CRect(0, 0, w, h), grey, grey, grey, grey);
+}
 // Screen-space gradient only; no texture allocation or game memory patches.
 void vignette(float strength) {
     float w = RsGlobal.maximumWidth, h = RsGlobal.maximumHeight;
@@ -99,6 +106,6 @@ ON_MOD_LOAD() {
     };
     Events::drawHudEvent += []() {
         if (!active) return;
-        if (opacity > 0.f) vignette(opacity);
+        if (opacity > 0.f) { wash(opacity); vignette(opacity); }
     };
 }
