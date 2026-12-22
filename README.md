@@ -2,7 +2,7 @@
 
 GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
 
-## Changes in v0.4–v0.6
+## Changes in v0.4–v0.7–v0.6
 
 - Attributed kills now reduce stress much more strongly. The relief multiplier also applies to existing AML configurations that already contain the older KillRelief value.
 - Vehicle deaths count when CJ was driving the vehicle: the plugin remembers recently player-driven vehicle pool references for five seconds and matches them against the victim's last damage entity or accident vehicle. Passengers and unrelated NPC-driven cars do not count.
@@ -17,6 +17,14 @@ GTA San Andreas Android 2.10 (ARM64) psychological-horror plugin for AML.
 - Each face uses asymmetrical eyes, a fractured facial bridge, a hollow mouth, subtle drift, and flicker. Apparitions stay near screen edges so they do not cover the center of gameplay.
 - No external texture pack or extra image files are required.
 - The new `Visuals / AbstractFaces` setting controls the effect. Existing installations fall back to the legacy `Visuals / ShadowFigure` value if `AbstractFaces` has not been set.
+
+## Changes in v0.7
+
+- Replaced the procedural geometric faces from v0.6 with a photo-textured, grayscale apparition overlay derived from the selected first face image.
+- The PNG is converted to a soft alpha overlay: the two faces remain visible while the empty center/background fades out, avoiding an opaque rectangular screen image.
+- The overlay is drawn full-screen during stress episodes, with flicker and opacity modulation. It can partially cover gameplay by design.
+- Place `cjfx_faces_overlay.png` in the same folder as `libCJPsychologicalEffects.so`. The plugin resolves its own library path and loads the PNG from that directory.
+- No texture pack or game TXD replacement is needed.
 
 ## Configuration additions
 
@@ -39,6 +47,6 @@ The whisper is procedural and nonverbal. It should sound more voice-like and pro
 
 ## Build and install
 
-The Android ARM64 GitHub Actions workflow builds libCJPsychologicalEffects.so for arm64-v8a. Download the CJPsychologicalEffects-v0.6-ARM64 artifact from the Actions run, extract the shared library, and replace the v0.3 library in the AML mods folder for GTA SA Android 2.10 ARM64.
+The Android ARM64 GitHub Actions workflow builds libCJPsychologicalEffects.so for arm64-v8a. Download the CJPsychologicalEffects-v0.6-ARM64 artifact from the Actions run, extract the shared library and the accompanying `cjfx_faces_overlay.png`, then place both files next to each other in the AML mod folder for GTA SA Android 2.10 ARM64.
 
 CI success confirms compilation, not in-game compatibility. Test on the target device before replacing your backup.
