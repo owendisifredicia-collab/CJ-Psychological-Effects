@@ -7,6 +7,7 @@
 #include <aml-psdk/game_sa/other/Pools.h>
 #include <algorithm>
 #include <vector>
+#include "cues.hpp"
 #include <cmath>
 
 MYMOD(net.cj.psychologicaleffects, CJ Psychological Effects, 0.1, CJFX)
@@ -20,13 +21,48 @@ float previousHealth = -1.f;
 float opacity = 0.f;
 float idleStress = 0.f;
 float pulse = 0.f, nextPulse = 0.f;
+Cues cues;
+int episode = -1;
+float episodeLeft = 0.f;
+unsigned episodeSeed = 17;
+void resetEpisode() { episode = -1; episodeLeft = 0.f; cues.stop(); }
+void tickEpisode(float dt) {
+    if (episode >= 0) {
+        episodeLeft -= dt;
+        if (episodeLeft <= 0.f) resetEpisode();
+    }
+    if (episode >= 0 || idleStress < 0.4f || nextPulse > 0.f) return;
+    episodeSeed = episodeSeed * 1664525u + 1013904223u;
+    episode = static_cast<int>((episodeSeed >> 16) % (idleStress > 0.7f ? 6u : 3u));
+    episodeLeft = 1.8f;
+    if (episode >= 3) cues.cue(episode - 3);
+    nextPulse = 12.f + float((episodeSeed >> 8) % 24u);
+}
+void episodeVisual() {
+    float w = RsGlobal.maximumWidth, h = RsGlobal.maximumHeight;
+    if (w <= 0 || h <= 0) return;
+    const CRGBA shadow(8, 8, 8, 75), clear(8, 8, 8, 0);
+    if (episode == 0) {
+        for (int i=0; i<3; ++i) {
+            float y = h * (0.22f + 0.19f*i);
+            CSprite2d::DrawRect(CRect(0,y,w,y+h*0.012f),clear,shadow,clear,shadow);
+        }
+    } else if (episode == 1) {
+        float x=w*0.10f, y=h*0.35f;
+        CSprite2d::DrawRect(CRect(x,y,x+w*0.035f,y+h*0.08f),shadow,shadow,shadow,shadow);
+        CSprite2d::DrawRect(CRect(x-w*0.018f,y+h*0.08f,x+w*0.053f,y+h*0.32f),shadow,shadow,shadow,shadow);
+    } else if (episode == 2) {
+        const CRGBA tint(30,30,30,18);
+        CSprite2d::DrawRect(CRect(0,0,w,h),tint,tint,tint,tint);
+    }
+}
 struct Seen { int id = -1; float health = 0.f; };
 std::vector<Seen> seen;
 float scanWait = 0.f;
 void scanKills(CPlayerPed* player) {
     auto* pool = CPools::ms_pPedPool;
     if (!pool || !pool->m_pObjects || !pool->m_byteMap ||
-        pool->m_nSize <= 0 || pool->m_nSize > 8192) { seen.clear(); return; }
+        pool->m_nSize <= 0 || pool->m_nSize > 8192) { seen.clear(); resetEpisode(); return; }
     if (seen.size() != static_cast<size_t>(pool->m_nSize))
         seen.assign(pool->m_nSize, Seen{});
     for (int i = 0; i < pool->m_nSize; ++i) {
@@ -40,6 +76,7 @@ void scanKills(CPlayerPed* player) {
             npc->m_pLastEntityDamage == reinterpret_cast<CEntity*>(player)) {
             idleStress = std::max(0.f, idleStress - 0.55f);
             pulse = 0.f;
+            resetEpisode();
             nextPulse = 12.f;
         }
         slot = Seen{id, hp};
@@ -77,7 +114,7 @@ ON_MOD_LOAD() {
         float dt = (now - last) * 0.001f;
         last = now;
         if (dt <= 0.f || dt > 0.25f) { previousHealth = health; return; }
-        if (health <= 0.f) { previousHealth = health; opacity = pressure = quiet = 0.f; return; }
+        if (health <= 0.f) { previousHealth = health; opacity = pressure = quiet = idleStress = 0.f; resetEpisode(); seen.clear(); return; }
         // Damage refreshes pressure; a quiet period prevents flicker between hits.
         if (previousHealth > 0.f && previousHealth > health) {
             pressure = std::min(1.f, pressure + 0.18f + (previousHealth - health) * 0.015f);
@@ -95,7 +132,8 @@ ON_MOD_LOAD() {
         idleStress = std::min(1.f, idleStress + dt / 180.f);
         // Brief visual episodes separated by quiet intervals.
         nextPulse -= dt;
-        if (nextPulse <= 0.f && idleStress >= 0.4f) {
+        tickEpisode(dt);
+        if (pulse <= 0.f && episode >= 0 && episodeLeft > 1.7f) {
             pulse = 1.f;
             nextPulse = 12.f + 23.f * (0.5f + 0.5f * std::sin(now * 0.0017f));
         }
@@ -107,5 +145,6 @@ ON_MOD_LOAD() {
     Events::drawHudEvent += []() {
         if (!active) return;
         if (opacity > 0.f) { wash(opacity); vignette(opacity); }
+        if (episode >= 0) episodeVisual();
     };
 }
