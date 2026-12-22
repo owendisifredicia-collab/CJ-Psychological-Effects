@@ -7,7 +7,7 @@
 
 class Cues {
     static constexpr int kSampleRate = 22050;
-    static constexpr int kSamples = kSampleRate * 2;
+    static constexpr int kSamples = kSampleRate;
 
     SLObjectItf engine = nullptr, mix = nullptr, player = nullptr;
     SLEngineItf api = nullptr;
@@ -79,115 +79,81 @@ class Cues {
         return true;
     }
 
-    void makeWhisper(float requestedVolume) {
+    void makeKillWhisper(float requestedVolume) {
+        // A fully synthesized, breathy spoken "kill" cue. The first transient
+        // approximates /k/, the voiced formants shape /ɪ/, and the final formant
+        // shift produces a short dark /l/. No radio-static layer is used.
         FormantBand f1, f2, f3;
         float lowNoise = 0.f;
-        uint32_t random = 0x5A17C3E9u;
-
-        const float formant1[4] = {520.f, 720.f, 460.f, 640.f};
-        const float formant2[4] = {1480.f, 1120.f, 1760.f, 1320.f};
-        const float formant3[4] = {2520.f, 2240.f, 2780.f, 2380.f};
+        uint32_t random = 0x4B494C4Cu; // "KILL"
+        float phase = 0.f;
         const float loudness = std::clamp(requestedVolume, 0.5f, 2.5f);
 
         for (int i = 0; i < kSamples; ++i) {
             const float t = static_cast<float>(i) / kSampleRate;
-            const float syllablePos = std::fmod(t, 0.50f) / 0.50f;
-            const int syllable = std::min(3, static_cast<int>(t / 0.50f));
-
             random = 1664525u * random + 1013904223u;
-            const float white = (static_cast<float>((random >> 16) & 65535u) / 32768.f) - 1.f;
-            lowNoise = 0.91f * lowNoise + 0.09f * white;
-            const float sibilant = white - lowNoise;
+            const float white =
+                (static_cast<float>((random >> 16) & 65535u) / 32768.f) - 1.f;
+            lowNoise = 0.92f * lowNoise + 0.08f * white;
+            const float hiss = white - lowNoise;
 
-            const float vowelEnv = 0.18f + 0.82f *
-                std::pow(std::max(0.f, std::sin(3.14159265f * syllablePos)), 0.62f);
-            const float breathEnv = std::min(1.f, t * 18.f) *
-                                    std::min(1.f, (2.f - t) * 8.f);
-
-            const float a = f1.process(white, formant1[syllable]);
-            const float b = f2.process(white, formant2[syllable]);
-            const float c = f3.process(white, formant3[syllable]);
-
-            // Noise shaped by changing mouth resonances creates an airy, syllabic whisper.
-            const float airyVoice = (a * 2.8f + b * 2.1f + c * 1.0f) * vowelEnv;
-            const float consonant = sibilant * ((syllablePos < 0.24f ||
-                                                  syllablePos > 0.78f) ? 0.26f : 0.07f);
-            const float whisper = (airyVoice + consonant) * breathEnv;
-
-            // Soft-knee compression raises perceived loudness without hard clipping.
-            const float normalized = std::tanh(whisper * 6.5f * loudness) * 0.76f;
-            pcm[i] = static_cast<int16_t>(normalized * 32767.f);
-        }
-    }
-
-    void makeOtherCue(int kind, float requestedVolume) {
-        uint32_t random = 1741u + static_cast<uint32_t>(kind) * 7919u;
-        float filtered = 0.f;
-        const float loudness = std::clamp(requestedVolume, 0.5f, 2.0f);
-
-        for (int i = 0; i < kSamples; ++i) {
-            const float t = static_cast<float>(i) / kSampleRate;
-            random = 1664525u * random + 1013904223u;
-            const float white = (static_cast<float>((random >> 16) & 65535u) / 32768.f) - 1.f;
-            filtered = 0.84f * filtered + 0.16f * white;
-            const float env = std::min(1.f, t * 16.f) * std::min(1.f, (2.f - t) * 10.f);
             float sample = 0.f;
 
-            switch (kind) {
-                case 1:
-                    sample = 0.28f * std::sin(t * 6.2831853f *
-                        (2180.f + 110.f * std::sin(t * 6.2831853f * 1.3f)));
-                    break;
-                case 2: {
-                    const float phase = std::fmod(t, 0.48f);
-                    sample = (filtered * 0.48f +
-                        0.32f * std::sin(t * 6.2831853f * 68.f)) * std::exp(-phase * 25.f);
-                    break;
-                }
-                case 3: {
-                    const float phase = std::fmod(t + 0.06f, 0.52f);
-                    const float step = (static_cast<int>(t / 0.52f) & 1) ? 0.62f : 1.f;
-                    sample = step * (filtered * 0.62f +
-                        0.26f * std::sin(t * 6.2831853f * 82.f)) * std::exp(-phase * 21.f);
-                    break;
-                }
-                case 4: {
-                    const float phase = std::fmod(t, 0.82f);
-                    float beat = 0.f;
-                    if (phase < 0.15f) beat = std::exp(-phase * 27.f);
-                    else if (phase > 0.23f && phase < 0.39f)
-                        beat = 0.72f * std::exp(-(phase - 0.23f) * 25.f);
-                    sample = beat * (0.58f * std::sin(t * 6.2831853f * 74.f) +
-                                     0.25f * filtered);
-                    break;
-                }
-                case 5:
-                    sample = 0.42f * filtered +
-                        (0.22f + 0.10f * std::sin(t * 6.2831853f * 0.7f)) *
-                        std::sin(t * 6.2831853f * 108.f);
-                    break;
-                default:
-                    sample = 0.f;
-                    break;
+            // Short unvoiced velar burst for the initial "k".
+            if (t >= 0.045f && t < 0.105f) {
+                const float burstTime = t - 0.045f;
+                const float burstEnv = std::exp(-burstTime * 34.f);
+                sample += hiss * 0.42f * burstEnv;
             }
 
-            const float normalized = std::tanh(sample * 3.8f * loudness) * 0.58f * env;
+            // Voiced, breathy vowel /ɪ/ followed by the darker lateral /l/.
+            if (t >= 0.095f && t < 0.79f) {
+                const float endEnv = std::clamp((0.79f - t) / 0.24f, 0.f, 1.f);
+                const float attackEnv = std::clamp((t - 0.095f) / 0.055f, 0.f, 1.f);
+                const float env = attackEnv * endEnv;
+
+                const float lateral = std::clamp((t - 0.405f) / 0.105f, 0.f, 1.f);
+                const float f1Hz = 405.f - 35.f * lateral;
+                const float f2Hz = 1880.f - 770.f * lateral;
+                const float f3Hz = 2580.f + 210.f * lateral;
+
+                const float pitch = 126.f + 2.5f * std::sin(t * 31.4f);
+                phase += 6.28318530718f * pitch / kSampleRate;
+                if (phase > 6.28318530718f) phase -= 6.28318530718f;
+
+                // A soft glottal pulse with a few harmonics gives the word a
+                // recognizable voiced core instead of filtered white noise.
+                const float glottal =
+                    std::sin(phase) +
+                    0.48f * std::sin(phase * 2.f) +
+                    0.20f * std::sin(phase * 3.f) +
+                    0.08f * std::sin(phase * 4.f);
+
+                const float formant1 = f1.process(glottal, f1Hz);
+                const float formant2 = f2.process(glottal, f2Hz);
+                const float formant3 = f3.process(glottal, f3Hz);
+                const float voiced =
+                    formant1 * 2.0f + formant2 * 2.35f + formant3 * 0.72f;
+
+                const float breath = hiss * (0.035f + 0.045f * lateral);
+                sample += (voiced * 0.88f + breath) * env;
+            }
+
+            // Gentle saturation controls peaks without the harsh radio crackle.
+            const float normalized = std::tanh(sample * 4.8f * loudness) * 0.72f;
             pcm[i] = static_cast<int16_t>(normalized * 32767.f);
         }
     }
-
 public:
     void stop() {
         if (play) (*play)->SetPlayState(play, SL_PLAYSTATE_STOPPED);
         if (queue) (*queue)->Clear(queue);
     }
 
-    void cue(int kind, float requestedVolume = 1.f) {
+    void cue(float requestedVolume = 1.f) {
         if (!init()) return;
         stop();
-
-        if (kind == 0) makeWhisper(requestedVolume);
-        else makeOtherCue(kind, requestedVolume);
+        makeKillWhisper(requestedVolume);
 
         if ((*queue)->Enqueue(queue, pcm, sizeof(pcm)) == SL_RESULT_SUCCESS)
             (*play)->SetPlayState(play, SL_PLAYSTATE_PLAYING);
