@@ -11,7 +11,6 @@ MYMOD(net.cj.psychologicaleffects, CJ Psychological Effects, 0.1, CJFX)
 namespace {
 float pressure = 0.f;
 float quiet = 0.f;
-unsigned lastAttack = 0;
 unsigned last = 0;
 bool active = false;
 float previousHealth = -1.f;
@@ -37,7 +36,7 @@ ON_MOD_LOAD() {
         if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = 0.f; return; }
         unsigned now = CTimer::GetTimeMS();
         float health = ped->GetHealth();
-        if (!active) { last = now; active = true; previousHealth = health; lastAttack = ped->m_nAttackTimer; return; }
+        if (!active) { last = now; active = true; previousHealth = health; return; }
         float dt = (now - last) * 0.001f;
         last = now;
         if (dt <= 0.f || dt > 0.25f) { previousHealth = health; return; }
@@ -47,13 +46,6 @@ ON_MOD_LOAD() {
             pressure = std::min(1.f, pressure + 0.18f + (previousHealth - health) * 0.015f);
             quiet = 3.f;
         }
-        // A changed attack timer is a proxy for a new attack, not proof of a hit.
-        // Only sustain existing combat stress; idle attacks cannot create it.
-        unsigned attack = ped->m_nAttackTimer;
-        if (attack != lastAttack && attack != 0 && pressure > 0.f) {
-            quiet = 3.f;
-        }
-        lastAttack = attack;
         previousHealth = health;
         quiet = std::max(0.f, quiet - dt);
         if (quiet <= 0.f) pressure = std::max(0.f, pressure - dt * 0.35f);
