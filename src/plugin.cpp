@@ -443,14 +443,12 @@ void tickEpisode(float dt) {
         const unsigned roll = (episodeSeed >> 4) % 1000u;
         const unsigned whisperChance = static_cast<unsigned>(
             std::clamp(settings.whisperChancePercent, 0.f, 100.f) * 10.f);
-        int cueKind = 0;
-        float cueVolume = settings.whisperVolume;
-        if (roll >= whisperChance) {
-            // Keep the nonverbal ambience varied, but make whispers the dominant cue.
-            cueKind = 1 + static_cast<int>((episodeSeed >> 18) % 5u);
-            cueVolume = 1.25f;
-        }
-        cues.cue(cueKind, cueVolume);
+        // Episodes now use only the synthesized spoken "kill" whisper.
+        // A failed chance roll is silent instead of falling back to radio-like noise.
+        if (roll < whisperChance)
+            cues.cue(settings.whisperVolume);
+        else
+            cues.stop();
     }
 
     const float span = settings.cooldownMax - settings.cooldownMin;
