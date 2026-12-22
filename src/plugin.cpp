@@ -8,6 +8,7 @@
 #include <aml-psdk/game_sa/other/Pools.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 #include "cues.hpp"
 
@@ -22,6 +23,9 @@ struct Settings {
     bool silhouette = true;
     float stressTimeToMax = 105.f;
     float killRelief = 0.60f;
+    float killReliefMultiplier = 1.7f;
+    float whisperChancePercent = 75.f;
+    float whisperVolume = 1.85f;
     float damageGain = 0.22f;
     float damagePerPoint = 0.018f;
     float stressFromDamage = 0.0035f;
@@ -51,6 +55,9 @@ void loadSettings() {
     settings.silhouette = cfg->GetBool("ShadowFigure", true, "Visuals");
     settings.stressTimeToMax = readFloat("StressTimeToMaxSeconds", 105.f, 30.f, 3600.f);
     settings.killRelief = readFloat("KillRelief", 0.60f, 0.05f, 1.f);
+    settings.killReliefMultiplier = readFloat("KillReliefMultiplier", 1.7f, 1.f, 3.f);
+    settings.whisperChancePercent = readFloat("WhisperChancePercent", 75.f, 0.f, 100.f);
+    settings.whisperVolume = readFloat("WhisperVolume", 1.85f, 0.5f, 2.5f);
     settings.damageGain = readFloat("DamagePressureGain", 0.22f, 0.f, 1.f);
     settings.damagePerPoint = readFloat("DamagePressurePerHealthPoint", 0.018f, 0.f, 0.1f);
     settings.stressFromDamage = readFloat("StressFromDamagePerHealthPoint", 0.0035f, 0.f, 0.02f);
@@ -89,6 +96,13 @@ struct Seen { int id = -1; float health = 0.f; };
 std::vector<Seen> seen;
 float scanWait = 0.f;
 
+struct DrivenVehicle {
+    int ref = -1;
+    unsigned expiresAt = 0;
+};
+std::vector<DrivenVehicle> recentDrivenVehicles;
+constexpr unsigned kVehicleKillAttributionMs = 5000u;
+
 void resetEpisode() {
     episode = -1;
     episodeLeft = 0.f;
@@ -96,13 +110,58 @@ void resetEpisode() {
 }
 
 void calmAfterKill() {
-    idleStress = std::max(0.f, idleStress - settings.killRelief);
+    // Multiplier makes older INI files with KillRelief=0.60 benefit as well.
+    const float relief = std::clamp(settings.killRelief * settings.killReliefMultiplier,
+                                    0.f, 1.f);
+    idleStress = std::max(0.f, idleStress - relief);
     pressure = 0.f;
     quiet = 0.f;
     pulse = 0.f;
-    opacity = std::max(0.f, opacity - 0.45f);
+    opacity = std::max(0.f, opacity - 0.70f);
     resetEpisode();
-    nextPulse = std::max(5.f, settings.cooldownMin);
+    nextPulse = 3.f;
+}
+
+void rememberPlayerVehicle(CPlayerPed* player, unsigned now) {
+    auto* pool = CPools::ms_pVehiclePool;
+    if (!pool || !pool->m_pObjects || !pool->m_byteMap ||
+        pool->m_nSize <= 0 || pool->m_nSize > 8192) return;
+
+    CVehicle* vehicle = player ? player->m_pVehicle : nullptr;
+    if (!vehicle || vehicle->m_pDriver != player || !pool->IsObjectValid(vehicle))
+        return;
+
+    const int ref = pool->GetRef(vehicle);
+    for (auto& entry : recentDrivenVehicles) {
+        if (entry.ref == ref) {
+            entry.expiresAt = now + kVehicleKillAttributionMs;
+            return;
+        }
+    }
+    recentDrivenVehicles.push_back(DrivenVehicle{ref, now + kVehicleKillAttributionMs});
+}
+
+bool wasKilledByPlayerOrRecentVehicle(CPed* victim, CPlayerPed* player, unsigned now) {
+    if (victim->m_pLastEntityDamage == reinterpret_cast<CEntity*>(player))
+        return true;
+
+    recentDrivenVehicles.erase(
+        std::remove_if(recentDrivenVehicles.begin(), recentDrivenVehicles.end(),
+            [now](const DrivenVehicle& entry) {
+                return static_cast<int32_t>(entry.expiresAt - now) <= 0;
+            }),
+        recentDrivenVehicles.end());
+
+    auto* pool = CPools::ms_pVehiclePool;
+    if (!pool || !pool->m_pObjects || !pool->m_byteMap) return false;
+    for (const auto& entry : recentDrivenVehicles) {
+        auto* vehicle = pool->GetAtRef(entry.ref);
+        if (!vehicle) continue;
+        if (victim->m_pLastEntityDamage == reinterpret_cast<CEntity*>(vehicle) ||
+            victim->m_pAccidentVehicle == vehicle)
+            return true;
+    }
+    return false;
 }
 
 void scanKills(CPlayerPed* player) {
@@ -115,6 +174,9 @@ void scanKills(CPlayerPed* player) {
     }
     if (seen.size() != static_cast<size_t>(pool->m_nSize))
         seen.assign(pool->m_nSize, Seen{});
+
+    const unsigned now = CTimer::GetTimeMS();
+    rememberPlayerVehicle(player, now);
 
     for (int i = 0; i < pool->m_nSize; ++i) {
         auto& slot = seen[i];
@@ -132,7 +194,7 @@ void scanKills(CPlayerPed* player) {
         const int id = pool->GetIdAt(i);
         const float hp = npc->GetHealth();
         if (slot.id == id && slot.health > 0.f && hp <= 0.f &&
-            npc->m_pLastEntityDamage == reinterpret_cast<CEntity*>(player)) {
+            wasKilledByPlayerOrRecentVehicle(npc, player, now)) {
             calmAfterKill();
         }
         slot = Seen{id, hp};
@@ -268,7 +330,11 @@ void vignette(float strength, float beat) {
 void tickEpisode(float dt) {
     if (episode >= 0) {
         episodeLeft -= dt;
-        if (episodeLeft <= 0.f) resetEpisode();
+        // Let the short audio cue finish naturally; kills/death still stop it immediately.
+        if (episodeLeft <= 0.f) {
+            episode = -1;
+            episodeLeft = 0.f;
+        }
     }
     if (episode >= 0 || idleStress < settings.hallucinationThreshold || nextPulse > 0.f)
         return;
@@ -279,17 +345,17 @@ void tickEpisode(float dt) {
     episodeLeft = settings.episodeDuration;
 
     if (settings.audio) {
-        int cueKind = -1;
-        switch (episode) {
-            case 4: cueKind = 0; break; // distant breath/whisper texture
-            case 5: cueKind = 1; break; // tinnitus
-            case 6: cueKind = 3; break; // footsteps
-            case 7: cueKind = 4; break; // heartbeat
-            case 8: cueKind = 5; break; // low dissonant drone
-            case 9: cueKind = 2; break; // muted double thud
-            default: break;
+        const unsigned roll = (episodeSeed >> 4) % 1000u;
+        const unsigned whisperChance = static_cast<unsigned>(
+            std::clamp(settings.whisperChancePercent, 0.f, 100.f) * 10.f);
+        int cueKind = 0;
+        float cueVolume = settings.whisperVolume;
+        if (roll >= whisperChance) {
+            // Keep the nonverbal ambience varied, but make whispers the dominant cue.
+            cueKind = 1 + static_cast<int>((episodeSeed >> 18) % 5u);
+            cueVolume = 1.25f;
         }
-        if (cueKind >= 0) cues.cue(cueKind);
+        cues.cue(cueKind, cueVolume);
     }
 
     const float span = settings.cooldownMax - settings.cooldownMin;
@@ -310,6 +376,7 @@ ON_MOD_LOAD() {
             previousHealth = -1.f;
             opacity = pressure = quiet = idleStress = pulse = nextPulse = scanWait = 0.f;
             seen.clear();
+            recentDrivenVehicles.clear();
             return;
         }
 
@@ -334,6 +401,7 @@ ON_MOD_LOAD() {
             opacity = pressure = quiet = idleStress = pulse = nextPulse = scanWait = 0.f;
             resetEpisode();
             seen.clear();
+            recentDrivenVehicles.clear();
             return;
         }
 
