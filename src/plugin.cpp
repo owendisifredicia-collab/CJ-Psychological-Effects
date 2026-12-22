@@ -5,6 +5,7 @@
 #include <aml-psdk/game_sa/engine/Sprite2d.h>
 #include <aml-psdk/game_sa/entity/PlayerPed.h>
 #include <algorithm>
+#include <cmath>
 
 MYMOD(net.cj.psychologicaleffects, CJ Psychological Effects, 0.1, CJFX)
 
@@ -16,6 +17,7 @@ bool active = false;
 float previousHealth = -1.f;
 float opacity = 0.f;
 float idleStress = 0.f;
+float pulse = 0.f, nextPulse = 0.f;
 
 // Screen-space gradient only; no texture allocation or game memory patches.
 void vignette(float strength) {
@@ -34,7 +36,7 @@ void vignette(float strength) {
 ON_MOD_LOAD() {
     Events::gameProcessEvent += []() {
         auto* ped = FindPlayerPed(-1);
-        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = 0.f; return; }
+        if (!ped) { active = false; previousHealth = -1.f; opacity = pressure = quiet = idleStress = pulse = nextPulse = 0.f; return; }
         unsigned now = CTimer::GetTimeMS();
         float health = ped->GetHealth();
         if (!active) { last = now; active = true; previousHealth = health; return; }
@@ -54,7 +56,14 @@ ON_MOD_LOAD() {
         float low = std::clamp((35.f - health) / 25.f, 0.f, 1.f);
         // Gradual ambient stress; only advances during active gameplay.
         idleStress = std::min(1.f, idleStress + dt / 180.f);
-        float target = std::max(idleStress * 0.45f, std::max(low * 0.65f, pressure));
+        // Brief visual episodes separated by quiet intervals.
+        nextPulse -= dt;
+        if (nextPulse <= 0.f && idleStress >= 0.4f) {
+            pulse = 1.f;
+            nextPulse = 12.f + 23.f * (0.5f + 0.5f * std::sin(now * 0.0017f));
+        }
+        pulse = std::max(0.f, pulse - dt * 0.65f);
+        float target = std::max(idleStress * 0.45f + pulse * 0.25f, std::max(low * 0.65f, pressure));
         float rate = target > opacity ? 2.f : 0.8f;
         opacity += std::clamp(target - opacity, -rate * dt, rate * dt);
     };
