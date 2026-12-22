@@ -1,11 +1,11 @@
 # Status
 
-- Version: 0.7
-- Branch: cjfx-v07-photo-face-overlay
+- Version: 0.8
+- Branch: cjfx-v08-safe-texture-loader
 - Target: GTA SA Android 2.10, ARM64, AML.
-- Replaced procedural geometric faces with a photo-textured grayscale overlay based on the selected generated face artwork.
-- The overlay uses a soft alpha mask to fade the empty background and keep the two face apparitions visible without an opaque rectangle.
-- Texture is loaded from cjfx_faces_overlay.png beside the plugin shared library using dladdr to resolve the library directory.
-- Face overlay is drawn full-screen only during stress episodes and retains episode flicker.
-- Preserved v0.5 zero-floor vignette, kill relief, player-driven vehicle kill attribution, and procedural whisper behavior.
-- CI compilation and core tests must pass. Direct device testing is needed to verify the PNG reader, library-relative asset loading, blending, and performance on GTA SA Android 2.10 ARM64.
+- Fixed v0.7 crash cause: CSprite2d::SetTexture was given an absolute PNG filesystem path even though it resolves texture names from the current TXD.
+- New loader uses RenderWare RwImageRead, RwImageFindRasterFormat, RwRasterCreate, RwRasterSetFromImage, and RwTextureCreate; attaches the valid texture directly to CSprite2d.
+- PNG loading runs in gameProcessEvent after renderer initialization, not from drawHudEvent.
+- Image dimensions and bit depth are bounded; failed loads leave the photo overlay disabled.
+- Preserved zero-floor vignette, stress relief, vehicle attribution, abstract face overlay display timing, and audio cues.
+- CI build/core tests must pass. Runtime testing is required to confirm PNG decoding, GLES texture creation, alpha blending, and cleanup on the Android 2.10 device.
