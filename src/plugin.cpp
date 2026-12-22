@@ -11,7 +11,7 @@
 #include <vector>
 #include "cues.hpp"
 
-MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.2, CJFX)
+MYMODCFG(net.cj.psychologicaleffects, CJ Psychological Effects, 0.3, CJFX)
 
 namespace {
 struct Settings {
@@ -20,23 +20,25 @@ struct Settings {
     bool audio = true;
     bool screenBands = true;
     bool silhouette = true;
-    float stressTimeToMax = 180.f;
-    float killRelief = 0.55f;
-    float damageGain = 0.18f;
-    float damagePerPoint = 0.015f;
-    float damageHold = 3.f;
-    float pressureDecay = 0.35f;
-    float hallucinationThreshold = 0.40f;
-    float lowHealthStart = 35.f;
+    float stressTimeToMax = 105.f;
+    float killRelief = 0.60f;
+    float damageGain = 0.22f;
+    float damagePerPoint = 0.018f;
+    float stressFromDamage = 0.0035f;
+    float damageHold = 4.f;
+    float pressureDecay = 0.25f;
+    float hallucinationThreshold = 0.22f;
+    float lowHealthStart = 40.f;
     float lowHealthCritical = 10.f;
-    float visualStrength = 1.f;
-    float cooldownMin = 12.f;
-    float cooldownMax = 35.f;
-    float episodeDuration = 1.8f;
+    float visualStrength = 1.25f;
+    float vignetteStrength = 1.35f;
+    float cooldownMin = 8.f;
+    float cooldownMax = 22.f;
+    float episodeDuration = 2.2f;
 } settings;
 
 float readFloat(const char* key, float fallback, float low, float high) {
-    float value = cfg->GetFloat(key, fallback, "PsychologicalEffects");
+    const float value = cfg->GetFloat(key, fallback, "PsychologicalEffects");
     if (!std::isfinite(value)) return fallback;
     return std::clamp(value, low, high);
 }
@@ -47,23 +49,25 @@ void loadSettings() {
     settings.audio = cfg->GetBool("AudioEffects", true, "General");
     settings.screenBands = cfg->GetBool("ScreenInterference", true, "Visuals");
     settings.silhouette = cfg->GetBool("ShadowFigure", true, "Visuals");
-    settings.stressTimeToMax = readFloat("StressTimeToMaxSeconds", 180.f, 45.f, 3600.f);
-    settings.killRelief = readFloat("KillRelief", 0.55f, 0.05f, 1.f);
-    settings.damageGain = readFloat("DamagePressureGain", 0.18f, 0.f, 1.f);
-    settings.damagePerPoint = readFloat("DamagePressurePerHealthPoint", 0.015f, 0.f, 0.1f);
-    settings.damageHold = readFloat("DamageHoldSeconds", 3.f, 0.f, 20.f);
-    settings.pressureDecay = readFloat("DamagePressureDecayPerSecond", 0.35f, 0.01f, 2.f);
-    settings.hallucinationThreshold = readFloat("HallucinationStressThreshold", 0.40f, 0.1f, 1.f);
-    settings.lowHealthStart = readFloat("LowHealthStart", 35.f, 5.f, 100.f);
+    settings.stressTimeToMax = readFloat("StressTimeToMaxSeconds", 105.f, 30.f, 3600.f);
+    settings.killRelief = readFloat("KillRelief", 0.60f, 0.05f, 1.f);
+    settings.damageGain = readFloat("DamagePressureGain", 0.22f, 0.f, 1.f);
+    settings.damagePerPoint = readFloat("DamagePressurePerHealthPoint", 0.018f, 0.f, 0.1f);
+    settings.stressFromDamage = readFloat("StressFromDamagePerHealthPoint", 0.0035f, 0.f, 0.02f);
+    settings.damageHold = readFloat("DamageHoldSeconds", 4.f, 0.f, 20.f);
+    settings.pressureDecay = readFloat("DamagePressureDecayPerSecond", 0.25f, 0.01f, 2.f);
+    settings.hallucinationThreshold = readFloat("HallucinationStressThreshold", 0.22f, 0.05f, 1.f);
+    settings.lowHealthStart = readFloat("LowHealthStart", 40.f, 5.f, 100.f);
     settings.lowHealthCritical = readFloat("LowHealthCritical", 10.f, 1.f, 99.f);
     if (settings.lowHealthCritical >= settings.lowHealthStart)
         settings.lowHealthCritical = std::max(1.f, settings.lowHealthStart * 0.35f);
-    settings.visualStrength = readFloat("VisualStrength", 1.f, 0.f, 2.f);
-    settings.cooldownMin = readFloat("EpisodeCooldownMinSeconds", 12.f, 3.f, 120.f);
-    settings.cooldownMax = readFloat("EpisodeCooldownMaxSeconds", 35.f, 3.f, 180.f);
+    settings.visualStrength = readFloat("VisualStrength", 1.25f, 0.f, 2.f);
+    settings.vignetteStrength = readFloat("VignetteStrength", 1.35f, 0.f, 2.f);
+    settings.cooldownMin = readFloat("EpisodeCooldownMinSeconds", 8.f, 3.f, 120.f);
+    settings.cooldownMax = readFloat("EpisodeCooldownMaxSeconds", 22.f, 3.f, 180.f);
     if (settings.cooldownMax < settings.cooldownMin)
         settings.cooldownMax = settings.cooldownMin;
-    settings.episodeDuration = readFloat("EpisodeDurationSeconds", 1.8f, 0.4f, 6.f);
+    settings.episodeDuration = readFloat("EpisodeDurationSeconds", 2.2f, 0.5f, 8.f);
     cfg->Save();
 }
 
@@ -96,6 +100,7 @@ void calmAfterKill() {
     pressure = 0.f;
     quiet = 0.f;
     pulse = 0.f;
+    opacity = std::max(0.f, opacity - 0.45f);
     resetEpisode();
     nextPulse = std::max(5.f, settings.cooldownMin);
 }
@@ -134,6 +139,36 @@ void scanKills(CPlayerPed* player) {
     }
 }
 
+void drawShadow(float x, float y, float strength) {
+    if (!settings.silhouette) return;
+    const float w = RsGlobal.maximumWidth;
+    const float h = RsGlobal.maximumHeight;
+    if (w <= 0.f || h <= 0.f) return;
+
+    const float figureW = w * 0.055f;
+    const CRGBA shade(2, 3, 7, static_cast<unsigned char>(
+        std::clamp(105.f * strength, 0.f, 190.f)));
+    const CRGBA shadeSoft(4, 5, 10, static_cast<unsigned char>(
+        std::clamp(54.f * strength, 0.f, 120.f)));
+
+    // Head, shoulders, torso and separated legs make a readable human outline.
+    CSprite2d::DrawRect(CRect(x + figureW * 0.27f, y,
+                              x + figureW * 0.73f, y + h * 0.055f),
+                        shade, shade, shade, shade);
+    CSprite2d::DrawRect(CRect(x + figureW * 0.08f, y + h * 0.055f,
+                              x + figureW * 0.92f, y + h * 0.19f),
+                        shade, shade, shade, shade);
+    CSprite2d::DrawRect(CRect(x + figureW * 0.24f, y + h * 0.19f,
+                              x + figureW * 0.76f, y + h * 0.29f),
+                        shadeSoft, shadeSoft, shadeSoft, shadeSoft);
+    CSprite2d::DrawRect(CRect(x + figureW * 0.18f, y + h * 0.27f,
+                              x + figureW * 0.40f, y + h * 0.39f),
+                        shade, shade, shade, shade);
+    CSprite2d::DrawRect(CRect(x + figureW * 0.60f, y + h * 0.27f,
+                              x + figureW * 0.82f, y + h * 0.39f),
+                        shade, shade, shade, shade);
+}
+
 void episodeVisual() {
     if (!settings.visuals || settings.visualStrength <= 0.f) return;
     const float w = RsGlobal.maximumWidth;
@@ -141,28 +176,38 @@ void episodeVisual() {
     if (w <= 0.f || h <= 0.f) return;
 
     const float strength = std::clamp(settings.visualStrength, 0.f, 2.f);
-    const unsigned char alpha = static_cast<unsigned char>(std::clamp(75.f * strength, 0.f, 150.f));
-    const CRGBA shadow(8, 8, 8, alpha);
-    const CRGBA clear(8, 8, 8, 0);
+    const float flicker = 0.48f + 0.52f * std::fabs(std::sin(episodeLeft * 13.f));
+    unsigned random = episodeSeed ^ 0x9E3779B9u;
 
-    if (episode == 0 && settings.screenBands) {
-        for (int i = 0; i < 3; ++i) {
-            const float y = h * (0.22f + 0.19f * i);
-            CSprite2d::DrawRect(CRect(0, y, w, y + h * 0.012f),
-                                clear, shadow, clear, shadow);
+    if ((episode == 0 || episode == 9) && settings.screenBands) {
+        const int bars = episode == 9 ? 9 : 5;
+        for (int i = 0; i < bars; ++i) {
+            random = random * 1664525u + 1013904223u;
+            const float y = h * (0.08f +
+                (static_cast<float>((random >> 8) % 820u) / 1000.f) * 0.84f);
+            random = random * 1664525u + 1013904223u;
+            const float barH = h * (0.003f +
+                static_cast<float>((random >> 8) % 22u) / 10000.f);
+            const unsigned char a = static_cast<unsigned char>(
+                std::clamp((episode == 9 ? 95.f : 62.f) * strength * flicker,
+                           0.f, 190.f));
+            const CRGBA dark(3, 4, 8, a);
+            const CRGBA clear(3, 4, 8, 0);
+            CSprite2d::DrawRect(CRect(0.f, y, w, y + barH),
+                                clear, dark, clear, dark);
         }
-    } else if (episode == 1 && settings.silhouette) {
-        const float x = w * 0.10f;
-        const float y = h * 0.35f;
-        CSprite2d::DrawRect(CRect(x, y, x + w * 0.035f, y + h * 0.08f),
-                            shadow, shadow, shadow, shadow);
-        CSprite2d::DrawRect(CRect(x - w * 0.018f, y + h * 0.08f,
-                                  x + w * 0.053f, y + h * 0.32f),
-                            shadow, shadow, shadow, shadow);
+    } else if (episode == 1) {
+        const float side = (episodeSeed & 1u) ? 0.10f : 0.82f;
+        const float y = h * (0.30f + static_cast<float>((episodeSeed >> 6) % 12u) / 100.f);
+        drawShadow(w * side, y, strength * flicker);
     } else if (episode == 2) {
-        const CRGBA tint(30, 30, 30,
-                         static_cast<unsigned char>(std::clamp(18.f * strength, 0.f, 36.f)));
-        CSprite2d::DrawRect(CRect(0, 0, w, h), tint, tint, tint, tint);
+        const unsigned char a = static_cast<unsigned char>(
+            std::clamp(22.f * strength * flicker, 0.f, 65.f));
+        const CRGBA cold(18, 22, 30, a);
+        CSprite2d::DrawRect(CRect(0.f, 0.f, w, h), cold, cold, cold, cold);
+    } else if (episode == 3) {
+        drawShadow(w * 0.08f, h * 0.31f, strength * flicker * 0.8f);
+        drawShadow(w * 0.84f, h * 0.36f, strength * flicker * 0.58f);
     }
 }
 
@@ -171,25 +216,53 @@ void wash(float strength) {
     const float h = RsGlobal.maximumHeight;
     if (w <= 0.f || h <= 0.f || strength <= 0.f) return;
     const unsigned char alpha =
-        static_cast<unsigned char>(std::clamp(30.f * strength, 0.f, 90.f));
-    const CRGBA grey(105, 105, 105, alpha);
-    CSprite2d::DrawRect(CRect(0, 0, w, h), grey, grey, grey, grey);
+        static_cast<unsigned char>(std::clamp(7.f + 22.f * strength, 0.f, 45.f));
+    const CRGBA cold(92, 99, 112, alpha);
+    CSprite2d::DrawRect(CRect(0.f, 0.f, w, h), cold, cold, cold, cold);
 }
 
-void vignette(float strength) {
+// Layered edge gradients approximate a soft radial/tunnel-vision vignette.
+// Overlapping horizontal and vertical bands make the corners darker than the edges.
+void vignette(float strength, float beat) {
     const float w = RsGlobal.maximumWidth;
     const float h = RsGlobal.maximumHeight;
     if (w <= 0.f || h <= 0.f || strength <= 0.f) return;
-    const unsigned char alpha =
-        static_cast<unsigned char>(std::clamp(100.f * strength, 0.f, 200.f));
-    const CRGBA dark(0, 0, 0, alpha);
-    const CRGBA clear(0, 0, 0, 0);
-    const float x = w * 0.16f;
-    const float y = h * 0.18f;
-    CSprite2d::DrawRect(CRect(0, 0, w, y), dark, dark, clear, clear);
-    CSprite2d::DrawRect(CRect(0, h - y, w, h), clear, clear, dark, dark);
-    CSprite2d::DrawRect(CRect(0, y, x, h - y), dark, clear, dark, clear);
-    CSprite2d::DrawRect(CRect(w - x, y, w, h - y), clear, dark, clear, dark);
+
+    const int layers = 10;
+    const float maxAlpha = std::clamp(
+        (72.f + 112.f * strength + 12.f * beat) * settings.vignetteStrength,
+        0.f, 224.f);
+    const float edgeW = w * 0.25f;
+    const float edgeH = h * 0.29f;
+
+    for (int i = 0; i < layers; ++i) {
+        const float t0 = static_cast<float>(i) / layers;
+        const float t1 = static_cast<float>(i + 1) / layers;
+        const float a0 = maxAlpha * std::pow(1.f - t0, 1.55f);
+        const float a1 = maxAlpha * std::pow(1.f - t1, 1.55f);
+        const CRGBA outer(0, 1, 7, static_cast<unsigned char>(a0));
+        const CRGBA inner(0, 1, 7, static_cast<unsigned char>(a1));
+
+        const float top0 = edgeH * t0;
+        const float top1 = edgeH * t1;
+        CSprite2d::DrawRect(CRect(0.f, top0, w, top1),
+                            outer, outer, inner, inner);
+
+        const float bottom0 = h - edgeH * t1;
+        const float bottom1 = h - edgeH * t0;
+        CSprite2d::DrawRect(CRect(0.f, bottom0, w, bottom1),
+                            inner, inner, outer, outer);
+
+        const float left0 = edgeW * t0;
+        const float left1 = edgeW * t1;
+        CSprite2d::DrawRect(CRect(left0, 0.f, left1, h),
+                            outer, inner, outer, inner);
+
+        const float right0 = w - edgeW * t1;
+        const float right1 = w - edgeW * t0;
+        CSprite2d::DrawRect(CRect(right0, 0.f, right1, h),
+                            inner, outer, inner, outer);
+    }
 }
 
 void tickEpisode(float dt) {
@@ -201,11 +274,23 @@ void tickEpisode(float dt) {
         return;
 
     episodeSeed = episodeSeed * 1664525u + 1013904223u;
-    const unsigned count = idleStress > 0.7f ? 6u : 3u;
+    const unsigned count = idleStress > 0.65f ? 10u : (idleStress > 0.36f ? 8u : 6u);
     episode = static_cast<int>((episodeSeed >> 16) % count);
     episodeLeft = settings.episodeDuration;
-    if (episode >= 3 && settings.audio)
-        cues.cue(episode - 3);
+
+    if (settings.audio) {
+        int cueKind = -1;
+        switch (episode) {
+            case 4: cueKind = 0; break; // distant breath/whisper texture
+            case 5: cueKind = 1; break; // tinnitus
+            case 6: cueKind = 3; break; // footsteps
+            case 7: cueKind = 4; break; // heartbeat
+            case 8: cueKind = 5; break; // low dissonant drone
+            case 9: cueKind = 2; break; // muted double thud
+            default: break;
+        }
+        if (cueKind >= 0) cues.cue(cueKind);
+    }
 
     const float span = settings.cooldownMax - settings.cooldownMin;
     const float fraction = static_cast<float>((episodeSeed >> 8) % 1000u) / 999.f;
@@ -256,6 +341,7 @@ ON_MOD_LOAD() {
             const float damage = previousHealth - health;
             pressure = std::min(1.f, pressure + settings.damageGain +
                                 damage * settings.damagePerPoint);
+            idleStress = std::min(1.f, idleStress + damage * settings.stressFromDamage);
             quiet = settings.damageHold;
         }
         previousHealth = health;
@@ -276,12 +362,14 @@ ON_MOD_LOAD() {
         }
 
         idleStress = std::min(1.f, idleStress + dt / settings.stressTimeToMax);
-        nextPulse -= dt;
+        nextPulse = std::max(0.f, nextPulse - dt);
+        pulse = std::max(0.f, pulse - dt * 0.20f);
         tickEpisode(dt);
 
-        const float target = std::max(idleStress * 0.45f + pulse * 0.25f,
-                               std::max(low * 0.65f, pressure));
-        const float rate = target > opacity ? 2.f : 0.8f;
+        const float target = std::clamp(
+            idleStress * 0.70f + pressure * 0.72f + low * 0.52f + pulse * 0.22f,
+            0.f, 1.f);
+        const float rate = target > opacity ? 2.6f : 0.55f;
         opacity += std::clamp(target - opacity, -rate * dt, rate * dt);
         opacity = std::clamp(opacity, 0.f, 1.f);
     };
@@ -290,8 +378,10 @@ ON_MOD_LOAD() {
         if (!active || !settings.enabled || !settings.visuals) return;
         if (opacity > 0.f && settings.visualStrength > 0.f) {
             const float amount = opacity * settings.visualStrength;
+            const float beat = 0.5f + 0.5f *
+                std::sin(static_cast<float>(CTimer::GetTimeMS()) * 0.0085f);
             wash(amount);
-            vignette(amount);
+            vignette(amount, beat);
         }
         if (episode >= 0) episodeVisual();
     };
